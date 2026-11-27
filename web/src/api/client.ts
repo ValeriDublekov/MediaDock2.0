@@ -5,6 +5,7 @@ import type {
   CatalogTitle,
   ImdbTitlesQuery,
   ImdbTitlesPage,
+  ImdbTitleRefresh,
   CurrentSession,
   DeleteImdbTitleResponse,
   DeleteTitleResponse,
@@ -172,6 +173,10 @@ export function getCatalog(query: CatalogQuery, fetcher?: typeof fetch) {
 
 export function getImdbTitles(query: ImdbTitlesQuery, fetcher?: typeof fetch) {
   return requestJson<ImdbTitlesPage>(withQuery('/imdb-titles', query, ['genres']), {}, fetcher)
+}
+
+export function refreshImdbTitle(imdbId: string, fetcher?: typeof fetch) {
+  return requestJson<ImdbTitleRefresh>(`/imdb-titles/${encodeURIComponent(imdbId)}/refresh`, { method: 'POST' }, fetcher)
 }
 
 export function deleteImdbTitle(imdbId: string, fetcher?: typeof fetch) {

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+printf '%s\n' 'Deployment template is disabled: implement and review the project-specific stages first.' >&2
+exit 1
+
+# Adapt the design in DEPLOYMENT.md. Do not remove the guard until all stages
+# are implemented and tested on disposable infrastructure:
+# - verify the exact approved repository, clean checkout and commit;
+# - obtain a project-specific operation lock and check failure markers;
+# - run the full isolated gate and build the commit-tagged release image;
+# - create and validate a backup, inspect migrations and obtain approval;
+# - persist the recovery marker before the first production mutation;
+# - migrate the explicitly selected database and deploy only the new project;
+# - verify readiness, behavior and image/commit identity; record success.
+# On failure, leave the marker in place and require an operator-led recovery.

@@ -66,6 +66,10 @@ export interface ImdbTitleCatalogItem {
   personalRating: number | null
 }
 
+export type ImdbTitleRefresh = Pick<ImdbTitleCatalogItem,
+  'imdbId' | 'year' | 'mediaType' | 'imdbRating' | 'imdbVotes' | 'metascore' |
+  'genres' | 'countries' | 'director' | 'plot' | 'posterUrl' | 'runtime' | 'awards' | 'boxOffice'> & { title: string | null }
+
 export interface ImdbTitleYearBounds {
   minYear: number | null
   maxYear: number | null

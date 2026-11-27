@@ -172,7 +172,8 @@ public sealed class MetadataResolver
         string? imdbId,
         DateTimeOffset now,
         CancellationToken cancellationToken = default,
-        OmdbRequestPurpose requestPurpose = OmdbRequestPurpose.RssIngestion)
+        OmdbRequestPurpose requestPurpose = OmdbRequestPurpose.RssIngestion,
+        bool forceRefresh = false)
     {
         var normalizedImdbId = ImdbIdNormalizer.Normalize(imdbId);
         if (!ImdbIdNormalizer.IsValid(normalizedImdbId))
@@ -181,7 +182,7 @@ public sealed class MetadataResolver
         }
 
         var cacheKey = CreateExactImdbCacheKey(normalizedImdbId!);
-        var cached = await _cache.GetAsync(cacheKey, cancellationToken);
+        var cached = forceRefresh ? null : await _cache.GetAsync(cacheKey, cancellationToken);
         if (cached is not null && cached.ExpiresAt > now)
         {
             if (cached.Status == MetadataLookupStatus.Found
@@ -242,7 +243,7 @@ public sealed class MetadataResolver
                 cancellationToken,
                 normalizedImdbId);
         }
-        else if (result.Status == MetadataLookupStatus.ConfirmedNotFound)
+        else if (result.Status == MetadataLookupStatus.ConfirmedNotFound && !forceRefresh)
         {
             await StoreAsync(
                 cacheKey,

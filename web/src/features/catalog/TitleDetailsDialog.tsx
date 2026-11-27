@@ -19,9 +19,10 @@ interface TitleDetailsDialogProps {
   onFavoriteRemoved?: () => void
   onFavoriteUpdated?: (input: { toWatch?: boolean; toDownload?: boolean }) => void
   onIgnored?: () => void
+  onMetadataRefreshed?: () => void
 }
 
-export function TitleDetailsDialog({ titleId, initialSection = 'details', onClose, onFindImdbMatch, onDeleted, onFavoriteRemoved, onFavoriteUpdated, onIgnored }: TitleDetailsDialogProps) {
+export function TitleDetailsDialog({ titleId, initialSection = 'details', onClose, onFindImdbMatch, onDeleted, onFavoriteRemoved, onFavoriteUpdated, onIgnored, onMetadataRefreshed }: TitleDetailsDialogProps) {
   const [title, setTitle] = useState<TitleDetails | null>(null)
   const [occurrences, setOccurrences] = useState<PageResponse<Occurrence> | null>(null)
   const [awards, setAwards] = useState<MovieAwardRecognition[]>([])
@@ -118,10 +119,12 @@ export function TitleDetailsDialog({ titleId, initialSection = 'details', onClos
     imdbRating={title?.imdbRating ?? null}
     imdbVotes={title?.imdbVotes}
     onClose={onClose}
+    onMetadataRefreshed={() => { setAttempt((current) => current + 1); onMetadataRefreshed?.() }}
     plot={title?.plot}
     posterLabel={title?.mediaType.slice(0, 3).toUpperCase() ?? 'FIL'}
     posterPreviewOnHover
     posterUrl={title?.posterUrl ?? null}
+    preserveSourceTitle
     runtime={title?.runtime}
     showOverview={!loading && !error && Boolean(title)}
     title={title?.title ?? 'Catalog title'}

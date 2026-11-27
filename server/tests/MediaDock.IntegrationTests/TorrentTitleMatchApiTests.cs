@@ -12,6 +12,53 @@ namespace MediaDock.IntegrationTests;
 public sealed class TorrentTitleMatchApiTests
 {
     [Fact]
+    public async Task RefreshImdbTitlePersistsLiveMetadataAndPreservesItOnFailure()
+    {
+        const string imdbId = "tt12345678";
+        var client = new StubOmdbClient(imdbId);
+        await using var host = await CatalogApiTestHost.CreateAsync(
+            "mediadock_imdb_refresh_api_test", omdbClientFactory: new StubOmdbClientFactory(client));
+        var now = DateTimeOffset.UtcNow;
+        var settings = await host.Db.Settings.SingleAsync();
+        settings.OmdbApiKey = "test-omdb-key";
+        settings.OmdbDailyRequestLimit = 40;
+        host.Db.ImdbTitles.Add(new ImdbTitle
+        {
+            ImdbId = imdbId, TitleText = "Old title", MediaType = "movie", ImdbRating = 5m,
+            MetadataStatus = "enriched", UpdatedAt = now
+        });
+        await host.Db.SaveChangesAsync();
+
+        using var first = await host.Client.PostAsync($"/api/imdb-titles/{imdbId}/refresh", null);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var saved = await host.Db.ImdbTitles.AsNoTracking().SingleAsync(value => value.ImdbId == imdbId);
+        Assert.Equal("Quiet River", saved.TitleText);
+        Assert.Equal(8.1m, saved.ImdbRating);
+        Assert.Equal(OmdbRequestPurpose.InteractiveLookup, client.LastPurpose);
+
+        using var second = await host.Client.PostAsync($"/api/imdb-titles/{imdbId}/refresh", null);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(2, client.LookupCalls);
+
+        client.LookupStatus = MetadataLookupStatus.QuotaExceeded;
+        using var failed = await host.Client.PostAsync($"/api/imdb-titles/{imdbId}/refresh", null);
+        Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
+        saved = await host.Db.ImdbTitles.AsNoTracking().SingleAsync(value => value.ImdbId == imdbId);
+        Assert.Equal("Quiet River", saved.TitleText);
+        Assert.Equal(8.1m, saved.ImdbRating);
+        Assert.Equal("enriched", saved.MetadataStatus);
+        client.LookupStatus = MetadataLookupStatus.Found;
+        client.ReturnedImdbId = "tt99999999";
+        using var mismatch = await host.Client.PostAsync($"/api/imdb-titles/{imdbId}/refresh", null);
+        Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        saved = await host.Db.ImdbTitles.AsNoTracking().SingleAsync(value => value.ImdbId == imdbId);
+        Assert.Equal("Quiet River", saved.TitleText);
+        Assert.Equal(8.1m, saved.ImdbRating);
+        using var missing = await host.Client.PostAsync("/api/imdb-titles/tt99999999/refresh", null);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task CatalogAndParseLogCanSearchAndApplyAnExplicitImdbCandidate()
     {
         const string imdbId = "tt12345678";
@@ -395,6 +442,10 @@ public sealed class TorrentTitleMatchApiTests
     private sealed class StubOmdbClient(string imdbId) : IOmdbClient
     {
         public int SearchCalls { get; private set; }
+        public int LookupCalls { get; private set; }
+        public MetadataLookupStatus LookupStatus { get; set; } = MetadataLookupStatus.Found;
+        public string? ReturnedImdbId { get; set; }
+        public OmdbRequestPurpose LastPurpose { get; private set; }
         public int LastSearchPage { get; private set; }
         public string? LastSearchTitle { get; private set; }
 
@@ -404,14 +455,19 @@ public sealed class TorrentTitleMatchApiTests
             string sourceType,
             CancellationToken cancellationToken = default,
             OmdbRequestPurpose requestPurpose = OmdbRequestPurpose.RssIngestion,
-            string? requestedImdbId = null) =>
-            Task.FromResult(new MetadataLookupResult(
-                MetadataLookupStatus.Found,
+            string? requestedImdbId = null)
+        {
+            LookupCalls++;
+            LastPurpose = requestPurpose;
+            return Task.FromResult(new MetadataLookupResult(
+                LookupStatus,
+                LookupStatus == MetadataLookupStatus.Found ?
                 new MetadataDetails(
-                    "Quiet River", 2004, requestedImdbId ?? imdbId, "movie", "movie", "standard", null,
+                    "Quiet River", 2004, ReturnedImdbId ?? requestedImdbId ?? imdbId, "movie", "movie", "standard", null,
                     8.1m, 1200, 78m, ["Drama"], ["Canada"], "A. Director", "A quiet story.",
-                    "https://example.test/quiet-river.jpg", "112 min", null, null),
+                    "https://example.test/quiet-river.jpg", "112 min", null, null) : null,
                 HttpAttempts: 1));
+        }
 
         public Task<MetadataSearchResult> SearchAsync(
             string title,

@@ -128,6 +128,7 @@ export function FavoritesView() {
     {selected && (selected.torrentMovieId !== null
       ? <TitleDetailsDialog
         onClose={() => setSelected(null)}
+        onMetadataRefreshed={() => setAttempt((current) => current + 1)}
         onFavoriteRemoved={() => { removeFavoriteTitle(selected.imdbId); setSelected(null) }}
         onFavoriteUpdated={(input) => {
           updateFavoriteTitle(selected.imdbId, input)
@@ -138,6 +139,7 @@ export function FavoritesView() {
       : <FavoriteDetailsDialog
         item={selected}
         onClose={() => setSelected(null)}
+        onMetadataRefreshed={() => setAttempt((current) => current + 1)}
         onRemoved={() => { removeFavoriteTitle(selected.imdbId); setSelected(null) }}
         onUpdated={(input) => {
           updateFavoriteTitle(selected.imdbId, input)
@@ -162,11 +164,12 @@ export function FavoritesView() {
   </section>
 }
 
-function FavoriteDetailsDialog({ item, onClose, onRemoved, onUpdated }: {
+function FavoriteDetailsDialog({ item, onClose, onRemoved, onUpdated, onMetadataRefreshed }: {
   item: FavoriteTitle
   onClose: () => void
   onRemoved: () => void
   onUpdated: (input: { toWatch?: boolean; toDownload?: boolean }) => void
+  onMetadataRefreshed: () => void
 }) {
   return <MovieMetadataDetailsDialog
     actions={<>
@@ -180,6 +183,7 @@ function FavoriteDetailsDialog({ item, onClose, onRemoved, onUpdated }: {
     {item.occurrenceCount > 0 && <div><dt>Torrent sources</dt><dd>{item.occurrenceCount}</dd></div>}
     </>}
     onClose={onClose}
+    onMetadataRefreshed={onMetadataRefreshed}
     title={item}
   />
 }

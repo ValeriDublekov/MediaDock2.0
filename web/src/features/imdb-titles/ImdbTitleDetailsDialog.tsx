@@ -42,19 +42,20 @@ export function ImdbTitleDetailsDialog({
           )}
     </>}
     eyebrow="IMDb TITLE"
-    facts={<>
+    facts={(current) => <>
       <div><dt>IMDb ID</dt><dd>{item.imdbId}</dd></div>
-      <div><dt>Metascore</dt><dd>{item.metascore?.toFixed(0) ?? 'Not listed'}</dd></div>
+      <div><dt>Metascore</dt><dd>{(current ? current.metascore : item.metascore)?.toFixed(0) ?? 'Not listed'}</dd></div>
       <div><dt>Your rating</dt><dd>{item.personalRating === null ? 'Not rated' : `${item.personalRating} / 10`}</dd></div>
       <div><dt>Favorite</dt><dd>{item.isFavorite ? 'Yes' : 'No'}</dd></div>
       <div><dt>Ignored</dt><dd>{item.isIgnored ? 'Yes' : 'No'}</dd></div>
-      <div><dt>Box office</dt><dd>{item.boxOffice ?? 'Not listed'}</dd></div>
+      <div><dt>Box office</dt><dd>{(current ? current.boxOffice : item.boxOffice) ?? 'Not listed'}</dd></div>
     </>}
     genres={item.genres}
     imdbId={item.imdbId}
     imdbRating={item.imdbRating}
     imdbVotes={item.imdbVotes}
     onClose={onClose}
+    onMetadataRefreshed={onUpdated}
     posterLabel={item.mediaType?.slice(0, 3).toUpperCase() ?? 'IMDb'}
     posterUrl={item.posterUrl}
     plot={item.plot}
@@ -65,10 +66,10 @@ export function ImdbTitleDetailsDialog({
     countries={item.countries}
     runtime={item.runtime}
   >
-    {item.awards && <section className="imdb-title-omdb-awards">
+    {(current) => <>{(current ? current.awards : item.awards) && <section className="imdb-title-omdb-awards">
       <h2>OMDb awards</h2>
-      <p>{item.awards}</p>
+      <p>{current ? current.awards : item.awards}</p>
     </section>}
-    <MovieAwardsList awards={awards} />
+    <MovieAwardsList awards={awards} /></>}
   </MovieDetailsTemplate>
 }

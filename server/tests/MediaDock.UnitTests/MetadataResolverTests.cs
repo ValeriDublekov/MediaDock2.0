@@ -155,6 +155,26 @@ public sealed class MetadataResolverTests
     }
 
     [Fact]
+    public async Task ForceRefreshByImdbIdBypassesAndReplacesCacheButPreservesItOnFailure()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var client = new RecordingOmdbClient();
+        var cache = new InMemoryMetadataCacheStore();
+        var resolver = new MetadataResolver(client, cache);
+        await resolver.ResolveByImdbIdAsync("tt11564570", now);
+        var refreshed = await resolver.ResolveByImdbIdAsync("tt11564570", now, forceRefresh: true);
+        Assert.False(refreshed.CacheHit);
+        Assert.Equal(2, client.RequestedImdbIds.Count);
+        var failingClient = new RecordingOmdbClient { LookupStatus = MetadataLookupStatus.ConfirmedNotFound };
+        var failure = await new MetadataResolver(failingClient, cache).ResolveByImdbIdAsync("tt11564570", now, forceRefresh: true);
+        var cached = await resolver.ResolveByImdbIdAsync("tt11564570", now);
+        Assert.Equal(MetadataLookupStatus.ConfirmedNotFound, failure.Status);
+        Assert.Equal(MetadataLookupStatus.Found, cached.Status);
+        Assert.True(cached.CacheHit);
+        Assert.Single(failingClient.RequestedImdbIds);
+    }
+
+    [Fact]
     public async Task ResolveByImdbIdCachesVerifiedMetadataWithoutATitle()
     {
         var now = new DateTimeOffset(2026, 10, 2, 8, 0, 0, TimeSpan.Zero);

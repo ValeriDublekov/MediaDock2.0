@@ -1,0 +1,23 @@
+# Template only: specify a distinct --project-name and adapt before deployment.
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?Set a reviewed PostgreSQL image}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set the new project's database}
+      POSTGRES_USER: ${POSTGRES_USER:?Set the new project's database user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a new secret outside Git}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  api:
+    image: ${API_IMAGE:?Set the new project's validated API image}
+    ports:
+      - "127.0.0.1:${APP_PORT:?Set a free API port}:8080"
+    # TODO: add the new application's database connection, environment,
+    # health checks, persistent key storage and correct internal port.
+    # Do not publish this service until access controls are reviewed.
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

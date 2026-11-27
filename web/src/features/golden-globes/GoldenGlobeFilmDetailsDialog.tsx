@@ -135,8 +135,10 @@ export function GoldenGlobeFilmDetailsDialog({ film, awards, onClose, onUpdated,
     imdbId={currentFilm.imdbId}
     imdbRating={currentFilm.imdbRating}
     onClose={onClose}
+    onMetadataRefreshed={() => { void onUpdated(currentFilm.filmId).then((updated) => { if (updated) setCurrentFilm(updated) }).catch(() => setError('Could not reload Golden Globes details.')) }}
     posterLabel="GLO"
     posterUrl={currentFilm.posterUrl}
+    preserveSourceTitle
     plot={currentFilm.plot}
     summaryContent={currentFilm.enrichmentError && <p className="golden-globe-enrichment-error">{formatWords(currentFilm.enrichmentError.replaceAll('_', ' '))}</p>}
     title={currentFilm.title}

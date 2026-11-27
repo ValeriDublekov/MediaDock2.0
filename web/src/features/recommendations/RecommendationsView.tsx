@@ -187,6 +187,9 @@ export function RecommendationsView({
       .then((response) => {
         if (active) {
           setResult(response)
+          setSelectedRecommendation((current) => current
+            ? response.items.find((item) => item.imdbId === current.imdbId) ?? current
+            : null)
           onResultCountChange?.({ mediaType, totalCount: response.totalCount })
         }
       })
@@ -538,6 +541,7 @@ export function RecommendationsView({
       details={<RecommendationScoreDetails item={selectedRecommendation} />}
       eyebrow="RECOMMENDATION"
       onClose={() => setSelectedRecommendation(null)}
+      onMetadataRefreshed={retry}
       title={selectedRecommendation}
     />}
   </section>

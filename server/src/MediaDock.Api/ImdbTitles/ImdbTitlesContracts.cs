@@ -76,6 +76,12 @@ public sealed record ImdbTitlesPageResponse(
 
 public sealed record DeleteImdbTitleResponse(int UnlinkedTorrentTitles);
 
+/// <summary>Canonical provider metadata after an OMDb refresh.</summary>
+public sealed record ImdbTitleRefreshResponse(
+    string ImdbId, string? Title, int? Year, string? MediaType, decimal? ImdbRating,
+    long? ImdbVotes, decimal? Metascore, IReadOnlyList<string> Genres, IReadOnlyList<string> Countries,
+    string? Director, string? Plot, string? PosterUrl, string? Runtime, string? Awards, string? BoxOffice);
+
 /// <summary>Canonical IMDb metadata and the active user's personal state for one title.</summary>
 public sealed record ImdbTitleCatalogItem(
     string ImdbId,

@@ -404,6 +404,7 @@ export function CatalogView({ canDeleteTitles = false, canViewHistory = false }:
       {selectedTitleId !== null && <TitleDetailsDialog
         initialSection={detailsSection}
         onClose={() => setSelectedTitleId(null)}
+        onMetadataRefreshed={() => setAttempt((current) => current + 1)}
         onIgnored={() => removeCatalogTitle(selectedTitleId)}
         onFindImdbMatch={(id, title, rawTitle) => {
           setSelectedTitleId(null)

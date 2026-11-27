@@ -37,6 +37,7 @@ export function MovieMetadataDetailsDialog({
   facts,
   actions,
   actionsBeforeFacts = false,
+  onMetadataRefreshed,
   children,
 }: {
   eyebrow: string
@@ -46,6 +47,7 @@ export function MovieMetadataDetailsDialog({
   facts?: ReactNode
   actions?: ReactNode
   actionsBeforeFacts?: boolean
+  onMetadataRefreshed?: () => void
   children?: ReactNode
 }) {
   const [awardsResponse, setAwardsResponse] = useState<AwardsResponse | null>(null)
@@ -64,19 +66,16 @@ export function MovieMetadataDetailsDialog({
   const hasCurrentAwards = awardsResponse?.imdbId === imdbId
   const awards = hasCurrentAwards ? awardsResponse.awards : []
   const awardsError = hasCurrentAwards && awardsResponse.error
-  const metadataFacts = (title.metascore !== undefined || title.awards !== undefined || title.boxOffice !== undefined) && <>
-    {title.metascore !== undefined && <div><dt>Metascore</dt><dd>{title.metascore ?? 'Not listed'}</dd></div>}
-    {title.awards !== undefined && <div><dt>Provider awards</dt><dd>{title.awards || 'Not listed'}</dd></div>}
-    {title.boxOffice !== undefined && <div><dt>Box office</dt><dd>{title.boxOffice || 'Not listed'}</dd></div>}
-  </>
-  const allFacts = (facts || metadataFacts) ? <>{facts}{metadataFacts}</> : undefined
-
   return <MovieDetailsTemplate
     actions={actions}
     actionsBeforeFacts={actionsBeforeFacts}
     details={details}
     eyebrow={eyebrow}
-    facts={allFacts}
+    facts={(current) => <>{facts}
+      {(current || title.metascore !== undefined) && <div><dt>Metascore</dt><dd>{(current ? current.metascore : title.metascore) ?? 'Not listed'}</dd></div>}
+      {(current || title.awards !== undefined) && <div><dt>Provider awards</dt><dd>{(current ? current.awards : title.awards) || 'Not listed'}</dd></div>}
+      {(current || title.boxOffice !== undefined) && <div><dt>Box office</dt><dd>{(current ? current.boxOffice : title.boxOffice) || 'Not listed'}</dd></div>}
+    </>}
     genres={title.genres}
     imdbId={title.imdbId}
     imdbRating={title.imdbRating}
@@ -91,6 +90,7 @@ export function MovieMetadataDetailsDialog({
     director={title.director}
     countries={title.countries}
     onClose={onClose}
+    onMetadataRefreshed={onMetadataRefreshed}
   >
     {children}
     {awardsError && <p className="movie-awards-warning" role="status">Linked awards are temporarily unavailable.</p>}

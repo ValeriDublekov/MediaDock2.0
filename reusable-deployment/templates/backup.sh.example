@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+printf '%s\n' 'Backup template is disabled: implement and review the project-specific stages first.' >&2
+exit 1
+
+# Adapt the design in DEPLOYMENT.md. Do not remove the guard until all stages
+# are implemented and tested against disposable data:
+# - verify the exact project, Compose file, database and protected destination;
+# - serialize with the appropriate deployment and host backup locks;
+# - dump to a private temporary file and remove it on failure;
+# - validate the archive, atomically publish it with restricted permissions;
+# - back up other persistent state and rehearse isolated restore procedures.

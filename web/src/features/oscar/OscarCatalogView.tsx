@@ -347,6 +347,7 @@ export function OscarCatalogView() {
         <OscarFilmDetailsDialog
           filmId={selectedFilmId}
           onClose={() => setSelectedFilmId(null)}
+          onMetadataRefreshed={refresh}
           onIgnored={() => removeOscarFilm(selectedFilmId)}
         />
       )}

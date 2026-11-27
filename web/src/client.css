@@ -302,6 +302,8 @@ button:disabled { cursor: not-allowed; }
 .detail-dialog { width: min(760px, 100%); max-height: min(88vh, 900px); overflow: auto; border: 1px solid #bdcec1; background: #f8faf7; box-shadow: 0 18px 60px rgba(7, 25, 19, 0.28); }
 .movie-detail-dialog { width: min(900px, 100%); }
 .movie-detail-dialog .detail-header { padding: 14px 20px 12px; }
+.movie-detail-dialog .detail-header > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.movie-detail-dialog .detail-header-actions { flex-shrink: 0; }
 .movie-detail-dialog .detail-body { gap: 14px; padding: 16px 20px 20px; }
 .movie-detail-year { color: #a55239; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1; vertical-align: 0.06em; }
 .movie-detail-dialog .film-details-summary { grid-template-columns: max-content minmax(0, 1fr); align-content: start; gap: 6px 10px; }
@@ -407,6 +409,7 @@ button:disabled { cursor: not-allowed; }
 .movie-detail-dialog .movie-award-record .movie-award-detail,
 .movie-detail-dialog .movie-award-record .movie-award-name { color: #68776e; font-size: 10px; }
 @media (max-width: 700px) {
+  .movie-detail-dialog .detail-header { flex-wrap: wrap; }
   .movie-detail-dialog .film-details-intro { grid-template-columns: 80px minmax(0, 1fr); gap: 14px; }
   .movie-detail-dialog .detail-poster { width: 80px; }
   .movie-detail-dialog .detail-header h2 { font-size: 22px; }

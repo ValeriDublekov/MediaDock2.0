@@ -13,9 +13,10 @@ interface OscarFilmDetailsDialogProps {
   filmId: number
   onClose: () => void
   onIgnored?: () => void
+  onMetadataRefreshed?: () => void
 }
 
-export function OscarFilmDetailsDialog({ filmId, onClose, onIgnored }: OscarFilmDetailsDialogProps) {
+export function OscarFilmDetailsDialog({ filmId, onClose, onIgnored, onMetadataRefreshed }: OscarFilmDetailsDialogProps) {
   const [film, setFilm] = useState<OscarFilm | null>(null)
   const [awards, setAwards] = useState<MovieAwardRecognition[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,14 +56,14 @@ export function OscarFilmDetailsDialog({ filmId, onClose, onIgnored }: OscarFilm
     countries={film?.countries}
     director={film?.director}
     eyebrow="ACADEMY AWARDS"
-    facts={film && <>
+    facts={(current) => film && <>
       <div><dt>IMDb ID</dt><dd>{film.imdbId ?? 'Not listed'}</dd></div>
-      <div><dt>Matched title</dt><dd>{film.metadataTitle}{film.metadataYear ? ` (${film.metadataYear})` : ''}</dd></div>
-      <div><dt>Metascore</dt><dd>{film.metascore ?? 'Not listed'}</dd></div>
+      <div><dt>Matched title</dt><dd>{current ? current.title : film.metadataTitle}{(current ? current.year : film.metadataYear) ? ` (${current ? current.year : film.metadataYear})` : ''}</dd></div>
+      <div><dt>Metascore</dt><dd>{(current ? current.metascore : film.metascore) ?? 'Not listed'}</dd></div>
       {film.enrichmentStatus !== 'enriched' && <div><dt>OMDb status</dt><dd><span className={`state-pill is-${film.enrichmentStatus.replaceAll('_', '-')}`}>{formatWords(film.enrichmentStatus)}</span></dd></div>}
       <div><dt>Last attempt</dt><dd>{formatDate(film.lastEnrichmentAttemptAt)}</dd></div>
       <div><dt>Next attempt</dt><dd>{formatDate(film.nextEnrichmentAttemptAt)}</dd></div>
-      <div><dt>Box office</dt><dd>{film.boxOffice ?? 'Not listed'}</dd></div>
+      <div><dt>Box office</dt><dd>{(current ? current.boxOffice : film.boxOffice) ?? 'Not listed'}</dd></div>
       {film.lastEnrichmentError && <div><dt>Last error</dt><dd>{film.lastEnrichmentError}</dd></div>}
     </>}
     genres={film?.genres}
@@ -70,9 +71,11 @@ export function OscarFilmDetailsDialog({ filmId, onClose, onIgnored }: OscarFilm
     imdbRating={film?.imdbRating ?? null}
     imdbVotes={film?.imdbVotes}
     onClose={onClose}
+    onMetadataRefreshed={() => { retry(); onMetadataRefreshed?.() }}
     plot={film?.plot}
     posterLabel="OSC"
     posterUrl={film?.posterUrl ?? null}
+    preserveSourceTitle
     runtime={film?.runtime}
     showOverview={!loading && !error && Boolean(film)}
     title={film?.title ?? 'Oscar film'}

@@ -1,0 +1,6 @@
+Host mediadock
+  HostName <server-LAN-IPv4>
+  User <ssh-user>
+  Port 22
+  IdentityFile ~/.ssh/<private-key-filename>
+  IdentitiesOnly yes
