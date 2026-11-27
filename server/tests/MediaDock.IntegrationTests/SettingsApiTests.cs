@@ -66,6 +66,8 @@ public sealed class SettingsApiTests
         using var read = await host.Client.GetAsync("/api/settings/providers/gemini");
         Assert.DoesNotContain(key, await read.Content.ReadAsStringAsync());
         Assert.Equal(5, (await read.Content.ReadFromJsonAsync<GeminiSettingsResponse>())!.RequestsPerMinute);
+        using var invalidKey = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest { ApiKey = "bad\0key" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidKey.StatusCode);
         using var invalid = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest { RequestsPerDay = 0 });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var preserve = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest());

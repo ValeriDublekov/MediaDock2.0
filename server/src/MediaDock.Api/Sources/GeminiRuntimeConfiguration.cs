@@ -47,7 +47,7 @@ public sealed class GeminiRuntimeConfigurationReader(MediaDockDbContext dbContex
         try
         {
             var apiKey = protectionProvider.CreateProtector(ProtectionPurpose).Unprotect(settings.GeminiApiKeyProtected);
-            if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Length > 512 || apiKey.Any(char.IsWhiteSpace))
+            if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Length > 512 || apiKey.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
             {
                 return new("key_unavailable");
             }

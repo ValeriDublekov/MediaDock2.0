@@ -224,7 +224,7 @@ internal sealed class SourceSettingsApiService(
     public async Task<GeminiSettingsResponse> UpdateGeminiSettingsAsync(UpdateGeminiSettingsRequest request, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        if (request.ApiKey is { Length: > 512 } || request.ApiKey?.Any(char.IsWhiteSpace) == true ||
+        if (request.ApiKey is { Length: > 512 } || request.ApiKey?.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)) == true ||
             (request.ClearApiKey && !string.IsNullOrEmpty(request.ApiKey)))
         {
             errors[nameof(request.ApiKey)] = ["Provide a valid key or clear the saved key, not both."];

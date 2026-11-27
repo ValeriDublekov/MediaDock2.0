@@ -1516,6 +1516,55 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryNovelQuery", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<string>("NormalizedTitle")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("normalized_title");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("title");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.Property<int>("YearKey")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recovery_novel_queries");
+
+                    b.HasIndex("GroupId", "NormalizedTitle", "YearKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_recovery_novel_queries_group_query");
+
+                    b.ToTable("recovery_novel_queries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_recovery_novel_queries_year_key", "year_key = COALESCE(year, 0)");
+                        });
+                });
+
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryOmdbAttemptCount", b =>
                 {
                     b.Property<Guid>("GroupId")

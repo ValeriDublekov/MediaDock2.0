@@ -43,7 +43,7 @@ public static class RecoveryQueryPlanner
         return result;
     }
 
-    internal static (string Title, int? Year) QueryKey(RecoveryTitleQuery query) =>
+    public static (string Title, int? Year) QueryKey(RecoveryTitleQuery query) =>
         (string.Join(' ', query.Title.Normalize(NormalizationForm.FormKC)
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant(), query.Year);
 }
