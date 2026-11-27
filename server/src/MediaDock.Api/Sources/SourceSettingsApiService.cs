@@ -5,6 +5,7 @@ using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.Rss;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -35,6 +36,10 @@ internal interface ISourceSettingsApiService
 
     Task<ProviderSettingsResponse> GetProviderSettingsAsync(CancellationToken cancellationToken);
 
+    Task<GeminiSettingsResponse> GetGeminiSettingsAsync(CancellationToken cancellationToken);
+
+    Task<GeminiSettingsResponse> UpdateGeminiSettingsAsync(UpdateGeminiSettingsRequest request, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<OmdbDailyUsageResponse>> GetOmdbDailyUsageAsync(CancellationToken cancellationToken);
 
     Task<OmdbDiagnosticResponse> TestOmdbApiAsync(CancellationToken cancellationToken);
@@ -47,7 +52,8 @@ internal interface ISourceSettingsApiService
 internal sealed class SourceSettingsApiService(
     MediaDockDbContext dbContext,
     IOmdbClientFactory omdbClientFactory,
-    IOmdbRequestBudget omdbRequestBudget) : ISourceSettingsApiService
+    IOmdbRequestBudget omdbRequestBudget,
+    IDataProtectionProvider dataProtectionProvider) : ISourceSettingsApiService
 {
     private const string DiagnosticImdbId = "tt16311594";
 
@@ -208,6 +214,53 @@ internal sealed class SourceSettingsApiService(
             ? new ProviderSettingsResponse(false, 0, null)
             : ToProviderSettingsResponse(settings);
     }
+
+    public async Task<GeminiSettingsResponse> GetGeminiSettingsAsync(CancellationToken cancellationToken)
+    {
+        var settings = await dbContext.Settings.AsNoTracking().SingleOrDefaultAsync(value => value.Id == 1, cancellationToken);
+        return ToGeminiSettingsResponse(settings);
+    }
+
+    public async Task<GeminiSettingsResponse> UpdateGeminiSettingsAsync(UpdateGeminiSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (request.ApiKey is { Length: > 512 } || request.ApiKey?.Any(char.IsWhiteSpace) == true ||
+            (request.ClearApiKey && !string.IsNullOrEmpty(request.ApiKey)))
+        {
+            errors[nameof(request.ApiKey)] = ["Provide a valid key or clear the saved key, not both."];
+        }
+        if (request.RequestsPerMinute is <= 0 or > 1000000 || request.InputTokensPerMinute is <= 0 or > 1000000000 ||
+            request.RequestsPerDay is <= 0 or > 1000000000)
+        {
+            errors["quotas"] = ["Configured quotas must be positive and within supported limits."];
+        }
+        if (errors.Count > 0)
+        {
+            throw new ApiValidationException(errors);
+        }
+
+        var settings = await GetOrCreateSettingsAsync(cancellationToken);
+        if (request.ClearApiKey)
+        {
+            settings.GeminiApiKeyProtected = null;
+        }
+        else if (!string.IsNullOrEmpty(request.ApiKey))
+        {
+            settings.GeminiApiKeyProtected = dataProtectionProvider.CreateProtector(GeminiRuntimeConfigurationReader.ProtectionPurpose).Protect(request.ApiKey);
+        }
+        settings.GeminiRequestsPerMinute = request.RequestsPerMinute;
+        settings.GeminiInputTokensPerMinute = request.InputTokensPerMinute;
+        settings.GeminiRequestsPerDay = request.RequestsPerDay;
+        settings.UpdatedAt = DateTimeOffset.UtcNow;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToGeminiSettingsResponse(settings);
+    }
+
+    private static GeminiSettingsResponse ToGeminiSettingsResponse(AppSetting? settings) => new(
+        !string.IsNullOrEmpty(settings?.GeminiApiKeyProtected),
+        settings?.GeminiRequestsPerMinute,
+        settings?.GeminiInputTokensPerMinute,
+        settings?.GeminiRequestsPerDay);
 
     public async Task<IReadOnlyList<OmdbDailyUsageResponse>> GetOmdbDailyUsageAsync(
         CancellationToken cancellationToken)

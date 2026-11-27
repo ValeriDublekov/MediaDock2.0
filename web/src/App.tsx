@@ -12,7 +12,7 @@ import { FavoritesView } from './features/favorites/FavoritesView'
 import { IgnoredMoviesProvider } from './features/ignored-movies/IgnoredMoviesContext'
 import { IgnoredMoviesView } from './features/ignored-movies/IgnoredMoviesView'
 import { SourceSettingsView } from './features/sources/SourceSettingsView'
-import { IngestionSettingsView, OmdbProviderView, PersonalRatingsView, SystemSettingsView } from './features/sources/ConfigurationSettingsViews'
+import { GeminiProviderView, IngestionSettingsView, OmdbProviderView, PersonalRatingsView, SystemSettingsView } from './features/sources/ConfigurationSettingsViews'
 import { PersonalRatingsImportView } from './features/personal-ratings/PersonalRatingsImportView'
 import { AuthStatus } from './features/auth/AuthStatus'
 import { UsersView } from './features/users/UsersView'
@@ -45,6 +45,7 @@ const administrationPages = [
   { path: '/configuration/ingestion', label: 'Ingestion', description: 'Import and enrich award datasets.' },
   { path: '/configuration/recommendations', label: 'Recommendation settings', description: 'Configure vote normalization and award points.' },
   { path: '/configuration/omdb', label: 'OMDb provider', description: 'Configure provider credentials and shared request limits.' },
+  { path: '/configuration/gemini', label: 'Gemini provider', description: 'Configure Gemini credentials and project limits.' },
   { path: '/configuration/users', label: 'Users', description: 'Review registration requests and manage account status.' },
   { path: '/history', label: 'Parse log', description: 'Review parser decisions and completed scans.' },
 ]
@@ -612,6 +613,7 @@ function AppContent() {
             <Route path="/configuration/ingestion" element={<AdminArea isAdmin={isAdmin}><IngestionSettingsView /></AdminArea>} />
             <Route path="/configuration/recommendations" element={<AdminArea isAdmin={isAdmin}><RecommendationSettingsView /></AdminArea>} />
             <Route path="/configuration/omdb" element={<AdminArea isAdmin={isAdmin}><OmdbProviderView /></AdminArea>} />
+            <Route path="/configuration/gemini" element={<AdminArea isAdmin={isAdmin}><GeminiProviderView /></AdminArea>} />
             <Route path="/configuration/system" element={<AdminArea isAdmin={isAdmin}><SystemSettingsView /></AdminArea>} />
             <Route path="/configuration/users" element={<AdminArea isAdmin={isAdmin}><UsersView /></AdminArea>} />
             <Route path="/history" element={(

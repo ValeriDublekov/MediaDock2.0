@@ -328,6 +328,16 @@ public sealed class GoogleAuthenticationApiTests
         request.Headers.Add("RequestVerificationToken", token);
         using var trigger = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Forbidden, trigger.StatusCode);
+
+        using var geminiSettings = await client.GetAsync("/api/settings/providers/gemini");
+        Assert.Equal(HttpStatusCode.Forbidden, geminiSettings.StatusCode);
+        using var updateGemini = new HttpRequestMessage(HttpMethod.Put, "/api/settings/providers/gemini")
+        {
+            Content = JsonContent.Create(new { apiKey = "test-key" })
+        };
+        updateGemini.Headers.Add("RequestVerificationToken", token);
+        using var geminiUpdateResponse = await client.SendAsync(updateGemini);
+        Assert.Equal(HttpStatusCode.Forbidden, geminiUpdateResponse.StatusCode);
     }
 
     [Fact]

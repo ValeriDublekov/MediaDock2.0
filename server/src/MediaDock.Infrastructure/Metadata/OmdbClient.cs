@@ -17,6 +17,7 @@ public sealed class OmdbClient : IOmdbClient
     private readonly TimeSpan _timeout;
     private readonly int _maximumResponseBytes;
     private readonly IOmdbRequestBudget? _requestBudget;
+    private readonly IOmdbAttemptBudget? _attemptBudget;
     private readonly int _dailyRequestLimit;
     private readonly TimeProvider _timeProvider;
 
@@ -27,7 +28,8 @@ public sealed class OmdbClient : IOmdbClient
         int maximumResponseBytes = DefaultMaximumResponseBytes,
         IOmdbRequestBudget? requestBudget = null,
         int dailyRequestLimit = int.MaxValue,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IOmdbAttemptBudget? attemptBudget = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -50,6 +52,7 @@ public sealed class OmdbClient : IOmdbClient
         _timeout = timeout ?? TimeSpan.FromSeconds(8);
         _maximumResponseBytes = maximumResponseBytes;
         _requestBudget = requestBudget;
+        _attemptBudget = attemptBudget;
         _dailyRequestLimit = Math.Min(dailyRequestLimit, OmdbRequestBudgetLimits.MaximumDailyRequests);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -167,9 +170,27 @@ public sealed class OmdbClient : IOmdbClient
         Func<MetadataLookupResult, T> convertError,
         Func<T, MetadataLookupResult> asLookupResult)
     {
+        if ((requestPurpose == OmdbRequestPurpose.RssMatchRecovery) != (_attemptBudget is not null))
+        {
+            return convertError(new MetadataLookupResult(
+                MetadataLookupStatus.InvalidRequest,
+                ErrorCode: "invalid_recovery_budget"));
+        }
+
         var requestAt = _timeProvider.GetUtcNow();
         var utcDate = DateOnly.FromDateTime(requestAt.UtcDateTime);
-        if (_requestBudget is not null)
+        if (_attemptBudget is not null)
+        {
+            var reservation = await _attemptBudget.TryReserveRequestAsync(utcDate, _dailyRequestLimit, requestAt, cancellationToken);
+            if (reservation != OmdbRecoveryReservation.Allowed)
+            {
+                return convertError(new MetadataLookupResult(
+                    MetadataLookupStatus.RequestBudgetExhausted,
+                    ErrorCode: reservation == OmdbRecoveryReservation.AttemptBudgetExhausted
+                        ? "attempt_budget_exhausted" : "daily_budget_exhausted"));
+            }
+        }
+        else if (_requestBudget is not null)
         {
             var reserved = await _requestBudget.TryReserveAsync(
                 utcDate,

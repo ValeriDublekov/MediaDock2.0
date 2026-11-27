@@ -10,6 +10,7 @@ import {
   getBackgroundJobEvents,
   getFavorites,
   getIgnoredMovies,
+  getGeminiSettings,
   getOmdbDailyUsage,
   getProviderSettings,
   getPersonalRatings,
@@ -22,6 +23,7 @@ import {
   removeSourceUrl,
   replaceSourceUrl,
   updateProviderSettings,
+  updateGeminiSettings,
   updateSettings,
 } from '../../api/client'
 import type { BackgroundJob, OmdbDailyUsage, PersonalRating, ProviderSettings, Settings, SourceProfile, SystemVersion } from '../../api/types'
@@ -29,7 +31,7 @@ import { titlePageSize } from '../../shared/titlePagination'
 import { FavoriteProvider } from '../favorites/FavoriteContext'
 import { IgnoredMoviesProvider } from '../ignored-movies/IgnoredMoviesContext'
 import { PersonalRatingsImportView } from '../personal-ratings/PersonalRatingsImportView'
-import { OmdbProviderView, PersonalRatingsView, SystemSettingsView } from './ConfigurationSettingsViews'
+import { GeminiProviderView, OmdbProviderView, PersonalRatingsView, SystemSettingsView } from './ConfigurationSettingsViews'
 import { SourceSettingsView } from './SourceSettingsView'
 
 vi.mock('../../api/client', () => ({
@@ -46,6 +48,7 @@ vi.mock('../../api/client', () => ({
   getBackgroundJobEvents: vi.fn(),
   getFavorites: vi.fn(),
   getIgnoredMovies: vi.fn(),
+  getGeminiSettings: vi.fn(),
   getPersonalRatingsEnrichmentJob: vi.fn(),
   getOmdbDailyUsage: vi.fn(),
   getPersonalRatings: vi.fn(),
@@ -58,6 +61,7 @@ vi.mock('../../api/client', () => ({
   removeSourceUrl: vi.fn(),
   replaceSourceUrl: vi.fn(),
   updateProviderSettings: vi.fn(),
+  updateGeminiSettings: vi.fn(),
   updateSettings: vi.fn(),
 }))
 
@@ -113,6 +117,8 @@ describe('SourceSettingsView', () => {
     vi.mocked(getFavorites).mockReset().mockResolvedValue({ items: [], page: 1, pageSize: titlePageSize, totalCount: 0, totalPages: 0 })
     vi.mocked(getIgnoredMovies).mockReset().mockResolvedValue({ items: [], page: 1, pageSize: titlePageSize, totalCount: 0, totalPages: 0 })
     vi.mocked(getOmdbDailyUsage).mockReset().mockResolvedValue([])
+    vi.mocked(getGeminiSettings).mockReset().mockResolvedValue({ apiKeyConfigured: true, requestsPerMinute: null, inputTokensPerMinute: null, requestsPerDay: null })
+    vi.mocked(updateGeminiSettings).mockReset().mockResolvedValue({ apiKeyConfigured: true, requestsPerMinute: 5, inputTokensPerMinute: 10000, requestsPerDay: 20 })
     vi.mocked(getPersonalRatings).mockReset().mockResolvedValue({
       items: [], page: 1, pageSize: titlePageSize, totalCount: 0, totalPages: 0,
     })
@@ -152,6 +158,21 @@ describe('SourceSettingsView', () => {
     expect(await screen.findByText('Version 2026.10.01+abc1234')).toBeTruthy()
     expect(screen.getByText('Commit 0123456789ab')).toBeTruthy()
     expect(screen.getByText('Commit date (UTC) 2026-10-01 12:30:00')).toBeTruthy()
+  })
+
+  it('saves Gemini credentials without showing the saved key', async () => {
+    render(<GeminiProviderView />)
+    const keyInput = await screen.findByLabelText('Gemini API key') as HTMLInputElement
+    expect(keyInput.type).toBe('password')
+    expect(keyInput.value).toBe('')
+    fireEvent.change(keyInput, { target: { value: 'test-secret' } })
+    fireEvent.change(screen.getByLabelText('Requests per minute'), { target: { value: '5' } })
+    fireEvent.change(screen.getByLabelText('Input tokens per minute'), { target: { value: '10000' } })
+    fireEvent.change(screen.getByLabelText('Requests per day'), { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Gemini settings' }))
+    await waitFor(() => expect(updateGeminiSettings).toHaveBeenCalledWith({ apiKey: 'test-secret', clearApiKey: false, requestsPerMinute: 5, inputTokensPerMinute: 10000, requestsPerDay: 20 }))
+    expect(await screen.findByText('Gemini settings saved.')).toBeTruthy()
+    expect(keyInput.value).toBe('')
   })
 
   it('shows per-day OMDb counts and why that day was blocked', async () => {

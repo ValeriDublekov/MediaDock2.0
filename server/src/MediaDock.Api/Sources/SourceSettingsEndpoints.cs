@@ -105,6 +105,22 @@ internal static class SourceSettingsEndpoints
             .Produces<SettingsResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
+        app.MapGet("/api/settings/providers/gemini", async Task<Ok<GeminiSettingsResponse>> (
+            ISourceSettingsApiService service, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.GetGeminiSettingsAsync(cancellationToken)))
+            .WithName("GetGeminiSettings")
+            .WithSummary("Get Gemini settings without exposing the API key.")
+            .RequireAuthorization(AccessPolicies.Administrator);
+
+        app.MapPut("/api/settings/providers/gemini", async Task<Ok<GeminiSettingsResponse>> (
+            UpdateGeminiSettingsRequest request, ISourceSettingsApiService service, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.UpdateGeminiSettingsAsync(request, cancellationToken)))
+            .WithName("UpdateGeminiSettings")
+            .WithSummary("Update Gemini quotas and the write-only API key.")
+            .WithDescription(LanTrustedWriteDescription)
+            .RequireAuthorization(AccessPolicies.Administrator)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
         app.MapGet("/api/settings/providers/omdb", async Task<Ok<ProviderSettingsResponse>> (
             ISourceSettingsApiService service,
             CancellationToken cancellationToken) =>

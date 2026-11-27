@@ -45,6 +45,22 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .HasColumnName("excluded_genres")
                         .HasDefaultValueSql("ARRAY[]::text[]");
 
+                    b.Property<string>("GeminiApiKeyProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("gemini_api_key_protected");
+
+                    b.Property<int?>("GeminiInputTokensPerMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("gemini_input_tokens_per_minute");
+
+                    b.Property<int?>("GeminiRequestsPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("gemini_requests_per_day");
+
+                    b.Property<int?>("GeminiRequestsPerMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("gemini_requests_per_minute");
+
                     b.Property<long>("MinImdbVotes")
                         .HasColumnType("bigint")
                         .HasColumnName("min_imdb_votes");
@@ -402,6 +418,35 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.ToTable("external_identities", null, t =>
                         {
                             t.HasCheckConstraint("ck_external_identities_issuer_subject", "btrim(issuer) <> '' AND btrim(subject) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.GeminiQuotaReservationEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_gemini_quota_reservations");
+
+                    b.HasIndex("ReservedAt")
+                        .HasDatabaseName("ix_gemini_quota_reservations_reserved_at");
+
+                    b.ToTable("gemini_quota_reservations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_gemini_quota_reservations_input_tokens", "input_tokens > 0");
                         });
                 });
 
@@ -965,6 +1010,12 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("quota_recovery_succeeded_at");
 
+                    b.Property<int>("RecoveryRequests")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("recovery_requests");
+
                     b.Property<int>("TorrentRequests")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -980,7 +1031,7 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                     b.ToTable("omdb_daily_usage", null, t =>
                         {
-                            t.HasCheckConstraint("ck_omdb_daily_usage_counts", "total_requests >= 0 AND torrent_requests >= 0 AND oscar_requests >= 0 AND torrent_requests + oscar_requests <= total_requests");
+                            t.HasCheckConstraint("ck_omdb_daily_usage_counts", "total_requests >= 0 AND torrent_requests >= 0 AND oscar_requests >= 0 AND recovery_requests >= 0 AND torrent_requests + oscar_requests <= total_requests");
                         });
                 });
 
@@ -1462,6 +1513,25 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_recommendation_award_weights_source", "award_source IN ('oscar', 'golden_globes')");
 
                             t.HasCheckConstraint("ck_recommendation_award_weights_win_points", "win_points >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryOmdbAttemptCount", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.HasKey("GroupId")
+                        .HasName("pk_recovery_omdb_attempt_counts");
+
+                    b.ToTable("recovery_omdb_attempt_counts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_recovery_omdb_attempt_counts_attempts", "attempts BETWEEN 1 AND 6");
                         });
                 });
 

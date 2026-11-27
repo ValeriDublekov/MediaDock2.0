@@ -1,6 +1,7 @@
 using MediaDock.Application.Metadata;
 using MediaDock.Application.OscarAwards;
 using MediaDock.Infrastructure.Metadata;
+using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.OscarAwards;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
@@ -11,6 +12,143 @@ namespace MediaDock.IntegrationTests;
 [Trait("Category", "Persistence")]
 public sealed class OscarEnrichmentRepositoryTests
 {
+    [Fact]
+    public async Task RecoveryBudgetReservationsAreAtomicAcrossBothLimits()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_combined_budget_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var now = DateTimeOffset.UtcNow;
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        db.OmdbDailyUsage.Add(new OmdbDailyUsage { UtcDate = day, TotalRequests = 1 });
+        await db.SaveChangesAsync();
+        var groupId = Guid.NewGuid();
+        var budget = new PostgresRecoveryOmdbAttemptBudget(db, groupId);
+        Assert.Equal(OmdbRecoveryReservation.DailyBudgetExhausted, await budget.TryReserveRequestAsync(day, 1, now));
+        Assert.Empty(await db.RecoveryOmdbAttemptCounts.AsNoTracking().ToListAsync());
+
+        await new PostgresOmdbRequestBudget(db).ResetDailyUsageAsync(day);
+        var reservations = await Task.WhenAll(Enumerable.Range(0, 12).Select(async _ =>
+        {
+            await using var context = new MediaDockDbContext(options);
+            return await new PostgresRecoveryOmdbAttemptBudget(context, groupId).TryReserveRequestAsync(day, 1000, now);
+        }));
+        Assert.Equal(6, reservations.Count(result => result == OmdbRecoveryReservation.Allowed));
+        Assert.Equal(6, reservations.Count(result => result == OmdbRecoveryReservation.AttemptBudgetExhausted));
+        Assert.Equal(6, (await db.RecoveryOmdbAttemptCounts.AsNoTracking().SingleAsync()).Attempts);
+        var usage = await db.OmdbDailyUsage.AsNoTracking().SingleAsync();
+        Assert.Equal(6, usage.TotalRequests);
+        Assert.Equal(6, usage.RecoveryRequests);
+    }
+
+    [Fact]
+    public async Task RecoveryClientChargesFallbacksToBothBudgets()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_client_budget_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var handler = new RecoveryNotFoundHandler();
+        using var httpClient = new HttpClient(handler);
+        var factory = new OmdbClientFactory(httpClient, new PostgresOmdbRequestBudget(db), TimeProvider.System, db);
+        var groupId = Guid.NewGuid();
+        var client = factory.CreateRecovery("test-key", 1000, groupId);
+        for (var index = 0; index < 3; index++)
+        {
+            var result = await client.LookupAsync("Example Film", 2001, "movie", requestPurpose: OmdbRequestPurpose.RssMatchRecovery);
+            Assert.Equal(2, result.HttpAttempts);
+        }
+
+        var blocked = await client.LookupAsync("Example Film", 2001, "movie", requestPurpose: OmdbRequestPurpose.RssMatchRecovery);
+        Assert.Equal("attempt_budget_exhausted", blocked.ErrorCode);
+        Assert.Equal(6, handler.RequestCount);
+        Assert.Equal(6, (await db.RecoveryOmdbAttemptCounts.AsNoTracking().SingleAsync()).Attempts);
+        var usage = await db.OmdbDailyUsage.AsNoTracking().SingleAsync();
+        Assert.Equal(6, usage.RecoveryRequests);
+        Assert.Equal(0, usage.TorrentRequests);
+    }
+
+    private sealed class RecoveryNotFoundHandler : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"Response\":\"False\",\"Error\":\"Movie not found!\"}")
+            });
+        }
+    }
+
+    [Fact]
+    public async Task RecoveryGroupAttemptsAreAtomicAndSurviveNewContexts()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_attempt_budget_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using (var setup = new MediaDockDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+        }
+
+        var groupId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var reservations = await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
+        {
+            await using var context = new MediaDockDbContext(options);
+            return await new PostgresRecoveryOmdbAttemptBudget(context, groupId).TryReserveRequestAsync(day, 1000, now);
+        }));
+        Assert.Equal(6, reservations.Count(reserved => reserved == OmdbRecoveryReservation.Allowed));
+        await using var reopened = new MediaDockDbContext(options);
+        Assert.Equal(6, (await reopened.RecoveryOmdbAttemptCounts.SingleAsync()).Attempts);
+        Assert.Equal(OmdbRecoveryReservation.AttemptBudgetExhausted,
+            await new PostgresRecoveryOmdbAttemptBudget(reopened, groupId).TryReserveRequestAsync(day, 1000, now));
+        Assert.Equal(OmdbRecoveryReservation.Allowed,
+            await new PostgresRecoveryOmdbAttemptBudget(reopened, Guid.NewGuid()).TryReserveRequestAsync(day, 1000, now));
+    }
+
+    [Fact]
+    public async Task RecoveryBudgetIsAtomicAndDoesNotConsumeTheTorrentReserve()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_recovery_budget_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using (var setup = new MediaDockDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+        }
+
+        var day = new DateOnly(2026, 11, 27);
+        var reservations = await Task.WhenAll(Enumerable.Range(0, 50).Select(async _ =>
+        {
+            await using var context = new MediaDockDbContext(options);
+            return await new PostgresOmdbRequestBudget(context).TryReserveAsync(day, OmdbRequestPurpose.RssMatchRecovery, 1000);
+        }));
+        Assert.Equal(30, reservations.Count(reserved => reserved));
+
+        await using var db = new MediaDockDbContext(options);
+        var budget = new PostgresOmdbRequestBudget(db);
+        var usage = await db.OmdbDailyUsage.SingleAsync(row => row.UtcDate == day);
+        Assert.Equal(30, usage.RecoveryRequests);
+        Assert.Equal(0, usage.TorrentRequests);
+        await budget.ResetDailyUsageAsync(day);
+        Assert.False(await budget.TryReserveAsync(day, OmdbRequestPurpose.RssMatchRecovery, 1000));
+        Assert.True(await budget.TryReserveAsync(day, OmdbRequestPurpose.RssIngestion, 1000));
+        Assert.True(await budget.TryReserveAsync(day.AddDays(1), OmdbRequestPurpose.RssMatchRecovery, 1000));
+
+        var reserveDay = day.AddDays(2);
+        db.OmdbDailyUsage.Add(new OmdbDailyUsage { UtcDate = reserveDay, TotalRequests = 900 });
+        await db.SaveChangesAsync();
+        Assert.False(await budget.TryReserveAsync(reserveDay, OmdbRequestPurpose.RssMatchRecovery, 1000));
+        Assert.True(await budget.TryReserveAsync(reserveDay, OmdbRequestPurpose.RssIngestion, 1000));
+    }
+
     [Fact]
     public async Task RequestBudgetAtomicallyAppliesConfiguredSharedDailyLimit()
     {

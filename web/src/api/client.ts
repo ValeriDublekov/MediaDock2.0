@@ -31,6 +31,8 @@ import type {
   GoldenGlobeCatalogQuery,
   GoldenGlobeFilm,
   GoldenGlobeImdbLinkResult,
+  GeminiSettings,
+  GeminiSettingsInput,
   MovieAwardRecognition,
   MovieTablesDashboard,
   Occurrence,
@@ -413,6 +415,14 @@ export async function markRecommendationWatched(
 
 export function getProviderSettings(fetcher?: typeof fetch) {
   return requestJson<ProviderSettings>('/settings/providers/omdb', {}, fetcher)
+}
+
+export function getGeminiSettings(fetcher?: typeof fetch) {
+  return requestJson<GeminiSettings>('/settings/providers/gemini', {}, fetcher)
+}
+
+export function updateGeminiSettings(input: GeminiSettingsInput, fetcher?: typeof fetch) {
+  return requestJson<GeminiSettings>('/settings/providers/gemini', { method: 'PUT', body: JSON.stringify(input) }, fetcher)
 }
 
 export function getOmdbDailyUsage(fetcher?: typeof fetch) {

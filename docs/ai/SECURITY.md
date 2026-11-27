@@ -66,6 +66,8 @@ Keep `GOOGLE_AUTH_CLIENT_SECRET` in ignored host configuration. Never log author
 
 The OMDb key is stored as plaintext in PostgreSQL settings and is included in SQL backups. The API does not return its value, but provider-settings writes are unauthenticated in open mode. Protect backups and rotate the key if one is exposed. The key is sent to OMDb in a query parameter; do not log full outbound request URLs ([client](../../server/src/MediaDock.Infrastructure/Metadata/OmdbClient.cs)).
 
+The Gemini settings form stores its API key encrypted with ASP.NET Data Protection; settings responses return only whether a key is configured. The PostgreSQL backup contains ciphertext, while the separate Data Protection key-ring volume is not encrypted by the application. Protect both backups and their host permissions. Restore the original key ring with the database or re-enter the Gemini key after restoring; a database backup alone cannot decrypt it. Settings routes require an administrator when access control is enforced and are unprotected in open mode. Do not send a real key over an untrusted or non-HTTPS connection.
+
 Access to the Docker socket is root-equivalent on the host. Run the [server-side test gate](../../deploy/test.sh) only from a clean checkout of trusted `main`; only its Testcontainers integration container receives the socket. The gate uses validation-only values and does not mount production `.env` or volumes. See [testing](TESTING.md).
 
 ## RSS Fetching

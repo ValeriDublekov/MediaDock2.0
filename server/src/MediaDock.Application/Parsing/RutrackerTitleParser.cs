@@ -21,6 +21,7 @@ public sealed record TitleCandidate(string Title, string Origin);
 public static class RutrackerTitleParser
 {
     private const int MinimumYear = 1888;
+    private const int MaximumRecoveryTitleLength = 2048;
     private static int MaximumYear => DateTime.UtcNow.Year + 10;
     private const RegexOptions IgnoreCase = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
@@ -63,6 +64,7 @@ public static class RutrackerTitleParser
     private static readonly Regex ExoticScripts = new("[\\u0590-\\u05FF\\u0600-\\u06FF\\u4E00-\\u9FFF\\u3040-\\u30FF\\uAC00-\\uD7AF]", RegexOptions.CultureInvariant);
     private static readonly Regex Digits = new(@"\d", RegexOptions.CultureInvariant);
     private static readonly Regex DirectorMetadata = new(@"\b(?:реж(?:исс?[её]р|\.|\b)|directed\s+by|dir\.)", IgnoreCase);
+    private static readonly Regex RecoveryDirectorMetadata = new(@"\b(?:реж(?:исс?[её]р|\.|\b)|director\b|directed\s+by|dir\.)", IgnoreCase);
     private static readonly Regex PartMetadata = new(@"^(?:part|vol|chapter|edition|version)\s*\d*$", IgnoreCase);
     private static readonly Regex AudioMetadata = new(
         @"^(?:дубляж|перевод|dvo|mvo|avo|vo|sub|lostfilm|hdrezka|newstudio|кураж-бамбей|звук)\b",
@@ -83,6 +85,28 @@ public static class RutrackerTitleParser
         "remastered",
         "final cut"
     };
+
+    public static bool HasExplicitDirectorClue(string rawTitle) => RecoveryDirectorMetadata.IsMatch(rawTitle);
+
+    public static IReadOnlyList<TitleCandidate> ExtractRecoveryCandidates(string? rawTitle, string? feedType = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle) || rawTitle.Length > MaximumRecoveryTitleLength)
+        {
+            return [];
+        }
+
+        var clean = LeadingCategory.Replace(rawTitle, string.Empty).Trim();
+        var normalizedFeedType = feedType?.Trim();
+        return SplitTitleParts(ExtractTitleSection(clean))
+            .Select(part => part.Trim(' ', '-'))
+            .Where(part => part.Length > 0 && !StandaloneSeriesMarker.IsMatch(part))
+            .Select((part, index) => new TitleCandidate(
+                CleanupTitlePart(part, removeSeriesMarkers: true, feedType: normalizedFeedType),
+                index == 0 ? "leading" : "alternate"))
+            .Where(candidate => candidate.Title.Length is > 0 and <= 160)
+            .DistinctBy(candidate => candidate.Title, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
     public static ParsedRutrackerTitle Parse(string? rawTitle, string? feedType = null)
     {

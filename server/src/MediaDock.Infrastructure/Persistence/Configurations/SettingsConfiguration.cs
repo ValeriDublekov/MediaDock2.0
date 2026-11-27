@@ -32,6 +32,10 @@ internal sealed class SettingsConfiguration : IEntityTypeConfiguration<AppSettin
         builder.Property(entity => entity.MinSeriesRating).HasColumnName("min_series_rating").HasPrecision(3, 1);
         builder.Property(entity => entity.MinImdbVotes).HasColumnName("min_imdb_votes");
         builder.Property(entity => entity.OmdbApiKey).HasColumnName("omdb_api_key").HasMaxLength(512);
+        builder.Property(entity => entity.GeminiApiKeyProtected).HasColumnName("gemini_api_key_protected");
+        builder.Property(entity => entity.GeminiRequestsPerMinute).HasColumnName("gemini_requests_per_minute");
+        builder.Property(entity => entity.GeminiInputTokensPerMinute).HasColumnName("gemini_input_tokens_per_minute");
+        builder.Property(entity => entity.GeminiRequestsPerDay).HasColumnName("gemini_requests_per_day");
         builder.Property(entity => entity.OmdbDailyRequestLimit).HasColumnName("omdb_daily_request_limit");
         builder.Property(entity => entity.OscarEnrichmentMaxFilmsPerRun).HasColumnName("oscar_enrichment_max_films_per_run");
         builder.Property(entity => entity.OscarEnrichmentMaxRequestsPerDay).HasColumnName("oscar_enrichment_max_requests_per_day");

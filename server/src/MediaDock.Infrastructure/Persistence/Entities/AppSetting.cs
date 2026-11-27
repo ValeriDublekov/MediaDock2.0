@@ -9,6 +9,10 @@ public sealed class AppSetting
     public decimal MinSeriesRating { get; set; }
     public long MinImdbVotes { get; set; }
     public string? OmdbApiKey { get; set; }
+    public string? GeminiApiKeyProtected { get; set; }
+    public int? GeminiRequestsPerMinute { get; set; }
+    public int? GeminiInputTokensPerMinute { get; set; }
+    public int? GeminiRequestsPerDay { get; set; }
     public int OmdbDailyRequestLimit { get; set; }
     public int OscarEnrichmentMaxFilmsPerRun { get; set; }
     public int OscarEnrichmentMaxRequestsPerDay { get; set; }

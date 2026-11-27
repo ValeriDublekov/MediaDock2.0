@@ -1,17 +1,79 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using MediaDock.Api.Operations;
 using MediaDock.Api.Sources;
 using MediaDock.Application.Metadata;
 using MediaDock.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MediaDock.IntegrationTests;
 
 [Trait("Category", "Api")]
 public sealed class SettingsApiTests
 {
+    [Fact]
+    public async Task GeminiRuntimeConfigurationRequiresReadableKeyAndExplicitQuotas()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_gemini_runtime_config_test");
+        var reader = new GeminiRuntimeConfigurationReader(host.Db, host.Services.GetRequiredService<IDataProtectionProvider>());
+        Assert.Equal("key_not_configured", (await reader.LoadAsync()).Status);
+        const string key = "runtime-test-secret";
+        using var incomplete = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest { ApiKey = key });
+        Assert.Equal(HttpStatusCode.OK, incomplete.StatusCode);
+        Assert.Equal("quota_not_configured", (await reader.LoadAsync()).Status);
+        using var complete = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest
+        {
+            RequestsPerMinute = 5, InputTokensPerMinute = 10000, RequestsPerDay = 20
+        });
+        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        var configuration = await reader.LoadAsync();
+        Assert.Equal("available", configuration.Status);
+        Assert.Equal(key, configuration.ApiKey);
+        Assert.DoesNotContain(key, JsonSerializer.Serialize(configuration));
+        Assert.DoesNotContain(key, configuration.ToString());
+        var settings = await host.Db.Settings.SingleAsync();
+        settings.GeminiApiKeyProtected = "invalid-ciphertext";
+        await host.Db.SaveChangesAsync();
+        Assert.Equal("key_unavailable", (await reader.LoadAsync()).Status);
+    }
+
+    [Fact]
+    public async Task GeminiSettingsStoreAnEncryptedWriteOnlyKey()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_gemini_settings_test");
+        const string key = "test-gemini-secret";
+        using var saved = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest
+        {
+            ApiKey = key,
+            RequestsPerMinute = 5,
+            InputTokensPerMinute = 10000,
+            RequestsPerDay = 20
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.DoesNotContain(key, await saved.Content.ReadAsStringAsync());
+        Assert.True((await saved.Content.ReadFromJsonAsync<GeminiSettingsResponse>())!.ApiKeyConfigured);
+        host.Db.ChangeTracker.Clear();
+        var stored = await host.Db.Settings.AsNoTracking().SingleAsync();
+        Assert.NotNull(stored.GeminiApiKeyProtected);
+        Assert.DoesNotContain(key, stored.GeminiApiKeyProtected);
+        var protector = host.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("MediaDock.Gemini.ApiKey.v1");
+        Assert.Equal(key, protector.Unprotect(stored.GeminiApiKeyProtected));
+
+        using var read = await host.Client.GetAsync("/api/settings/providers/gemini");
+        Assert.DoesNotContain(key, await read.Content.ReadAsStringAsync());
+        Assert.Equal(5, (await read.Content.ReadFromJsonAsync<GeminiSettingsResponse>())!.RequestsPerMinute);
+        using var invalid = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest { RequestsPerDay = 0 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var preserve = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest());
+        Assert.True((await preserve.Content.ReadFromJsonAsync<GeminiSettingsResponse>())!.ApiKeyConfigured);
+        using var clear = await host.Client.PutAsJsonAsync("/api/settings/providers/gemini", new UpdateGeminiSettingsRequest { ClearApiKey = true });
+        Assert.False((await clear.Content.ReadFromJsonAsync<GeminiSettingsResponse>())!.ApiKeyConfigured);
+    }
+
     [Fact]
     public async Task SettingsAndOmdbProviderSettingsCanBeReadAndUpdated()
     {

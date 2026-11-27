@@ -52,6 +52,24 @@ public sealed record ProviderSettingsResponse(
     int OmdbDailyRequestLimit,
     DateTimeOffset? UpdatedAt);
 
+/// <summary>Gemini configuration without the saved API key.</summary>
+public sealed record GeminiSettingsResponse(
+    bool ApiKeyConfigured,
+    int? RequestsPerMinute,
+    int? InputTokensPerMinute,
+    int? RequestsPerDay);
+
+/// <summary>Gemini quotas and a write-only API key.</summary>
+public sealed record UpdateGeminiSettingsRequest
+{
+    [MaxLength(512)]
+    public string? ApiKey { get; init; }
+    public bool ClearApiKey { get; init; }
+    public int? RequestsPerMinute { get; init; }
+    public int? InputTokensPerMinute { get; init; }
+    public int? RequestsPerDay { get; init; }
+}
+
 /// <summary>Result of the fixed-ID OMDb diagnostics request.</summary>
 public sealed record OmdbDiagnosticResponse(
     string ImdbId,

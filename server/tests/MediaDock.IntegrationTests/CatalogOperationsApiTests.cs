@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using MediaDock.Api.Administration;
 using MediaDock.Api.Common;
 using MediaDock.Api.Operations;
+using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,57 @@ namespace MediaDock.IntegrationTests;
 [Trait("Category", "Api")]
 public sealed class CatalogOperationsApiTests
 {
+    [Fact]
+    public async Task RecoverySelectionRejectsSupersededResolvedAndNonSemanticFailures()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_recovery_selection_test");
+        var db = host.Db;
+        var source = new Source { StableKey = "selection-movie", Name = "Movies", FeedType = "movie", Url = "https://feed.rutracker.cc/test" };
+        db.Sources.Add(source);
+        await db.SaveChangesAsync();
+        var now = new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+        ParseLog Failure(string key, string reason) => new()
+        {
+            SourceId = source.Id, SourceItemKey = key, RawTitle = "Example / Other (2001)", FeedName = "Movies",
+            IgnoreReason = reason, ParsedSuccessfully = true, RetryState = "terminal", ProcessedAt = now, OmdbStatus = "confirmed_not_found",
+            TorrentUrl = "https://rutracker.org/forum/viewtopic.php?t=123", EventKind = "ingestion"
+        };
+        var eligible = Failure("eligible", "metadata_not_found");
+        var eligibleAmbiguous = Failure("eligible-ambiguous", "ambiguous_title_match");
+        var eligibleYear = Failure("eligible-year", "movie_release_year_mismatch");
+        var superseded = Failure("superseded", "ambiguous_title_match");
+        var resolved = Failure("resolved", "movie_release_year_mismatch");
+        var linked = Failure("linked", "metadata_not_found");
+        var excluded = Failure("excluded", "excluded_country");
+        var feed = Failure("feed", "metadata_not_found");
+        feed.EventKind = "feed";
+        var badUrl = Failure("bad-url", "metadata_not_found");
+        badUrl.TorrentUrl = "https://user:secret@example.com/";
+        db.ParseLogs.AddRange(eligible, eligibleAmbiguous, eligibleYear, superseded, resolved, linked, excluded, feed, badUrl);
+        await db.SaveChangesAsync();
+        db.ParseLogs.Add(new ParseLog { SourceId = source.Id, SourceItemKey = "superseded", RawTitle = "Example", FeedName = "Movies", OmdbStatus = "found", RetryState = "resolved", ProcessedAt = now });
+        db.RssItemStates.Add(new RssItemProcessingState { SourceId = source.Id, SourceItemKey = "resolved", Fingerprint = "fingerprint", Disposition = "resolved", UpdatedAt = now });
+        db.ImdbTitles.Add(new ImdbTitle { ImdbId = "tt1234567", TitleText = "Example", MediaType = "movie", MetadataStatus = "enriched", UpdatedAt = now });
+        db.TorrentReleases.Add(new TorrentRelease
+        {
+            SourceId = source.Id, SourceItemKey = "linked", TorrentUrl = "https://rutracker.org/forum/viewtopic.php?t=123",
+            RawTitle = "Example", SourceFeedName = "Movies", FirstSeenAt = now, LastSeenAt = now,
+            TorrentMovie = new TorrentMovie { TitleText = "Example", NormalizedTitle = "example", MediaType = "movie", ImdbId = "tt1234567", UpdatedAt = now }
+        });
+        await db.SaveChangesAsync();
+
+        var selector = new PostgresRecoveryCandidateSelector(db);
+        Assert.NotNull(await selector.GetAsync(eligible.Id));
+        Assert.NotNull(await selector.GetAsync(eligibleAmbiguous.Id));
+        Assert.NotNull(await selector.GetAsync(eligibleYear.Id));
+        Assert.Null(await selector.GetAsync(superseded.Id));
+        Assert.Null(await selector.GetAsync(resolved.Id));
+        Assert.Null(await selector.GetAsync(linked.Id));
+        Assert.Null(await selector.GetAsync(excluded.Id));
+        Assert.Null(await selector.GetAsync(feed.Id));
+        Assert.Null(await selector.GetAsync(badUrl.Id));
+    }
+
     [Fact]
     public async Task ParseLogsAndScanRunsCanBeQueried()
     {

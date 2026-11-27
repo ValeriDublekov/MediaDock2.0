@@ -18,7 +18,8 @@ public sealed class PostgresOmdbRequestBudget(MediaDockDbContext dbContext) : IO
             or OmdbRequestPurpose.GoldenGlobeEnrichment
             or OmdbRequestPurpose.ImdbTitleEnrichment
             or OmdbRequestPurpose.InteractiveLookup
-            or OmdbRequestPurpose.InteractiveDiagnostic))
+            or OmdbRequestPurpose.InteractiveDiagnostic
+            or OmdbRequestPurpose.RssMatchRecovery))
         {
             throw new ArgumentOutOfRangeException(nameof(requestPurpose));
         }
@@ -33,14 +34,16 @@ public sealed class PostgresOmdbRequestBudget(MediaDockDbContext dbContext) : IO
         var bypassBudget = requestPurpose == OmdbRequestPurpose.InteractiveDiagnostic;
         var torrentIncrement = isTorrentRequest ? 1 : 0;
         var oscarIncrement = requestPurpose == OmdbRequestPurpose.OscarEnrichment ? 1 : 0;
+        var recoveryIncrement = requestPurpose == OmdbRequestPurpose.RssMatchRecovery ? 1 : 0;
         var affectedRows = await dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO omdb_daily_usage (utc_date, total_requests, torrent_requests, oscar_requests, daily_request_limit_reached, last_provider_request_at)
-            VALUES ({utcDate}, 1, {torrentIncrement}, {oscarIncrement}, 1 >= {dailyRequestLimit}, {requestAt ?? DateTimeOffset.UtcNow})
+            INSERT INTO omdb_daily_usage (utc_date, total_requests, torrent_requests, oscar_requests, recovery_requests, daily_request_limit_reached, last_provider_request_at)
+            VALUES ({utcDate}, 1, {torrentIncrement}, {oscarIncrement}, {recoveryIncrement}, 1 >= {dailyRequestLimit}, {requestAt ?? DateTimeOffset.UtcNow})
             ON CONFLICT (utc_date) DO UPDATE
             SET total_requests = omdb_daily_usage.total_requests + 1,
                 torrent_requests = omdb_daily_usage.torrent_requests + EXCLUDED.torrent_requests,
                 oscar_requests = omdb_daily_usage.oscar_requests + EXCLUDED.oscar_requests,
+                recovery_requests = omdb_daily_usage.recovery_requests + EXCLUDED.recovery_requests,
                 daily_request_limit_reached = omdb_daily_usage.total_requests + 1 >= {dailyRequestLimit},
                 last_provider_request_at = EXCLUDED.last_provider_request_at
                 WHERE {bypassBudget}
@@ -48,6 +51,7 @@ public sealed class PostgresOmdbRequestBudget(MediaDockDbContext dbContext) : IO
                     omdb_daily_usage.total_requests < {dailyRequestLimit}
                 AND NOT omdb_daily_usage.provider_quota_exceeded
                 AND ({isTorrentRequest} OR omdb_daily_usage.total_requests - omdb_daily_usage.torrent_requests < {OmdbRequestBudgetLimits.MaximumDailyEnrichmentRequests})
+                AND ({recoveryIncrement} = 0 OR omdb_daily_usage.recovery_requests < {OmdbRequestBudgetLimits.MaximumDailyRecoveryRequests})
                    );
             """,
             cancellationToken);

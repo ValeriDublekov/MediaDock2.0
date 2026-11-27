@@ -1,3 +1,4 @@
+using MediaDock.Application.Matching;
 using MediaDock.Application.Parsing;
 
 namespace MediaDock.UnitTests;
@@ -173,6 +174,50 @@ public sealed class RutrackerTitleParserTests
         Assert.Equal(year, parsed.Year);
         Assert.Equal(isSeries, parsed.IsSeries);
         Assert.InRange(parsed.Candidates.Count, 1, 3);
+    }
+
+    [Fact]
+    public void BaselineTitleVerificationCannotSeeFourthExplicitAlias()
+    {
+        var parsed = RutrackerTitleParser.Parse(
+            "Местно заглавие / Original Title / Alternate Title / English Title [2001]",
+            "movie");
+
+        Assert.Equal(3, parsed.Candidates.Count);
+        Assert.DoesNotContain(parsed.Candidates, candidate => candidate.Title == "English Title");
+        Assert.Equal(MatchDecisionStatus.Ambiguous, MatchPolicy.VerifyTitle(parsed, "English Title").Status);
+    }
+
+    [Fact]
+    public void RecoveryCandidatesIncludeAliasesBeyondNormalParserLimit()
+    {
+        const string rawTitle = "Местно заглавие / Original Title / Alternate Title / English Title [2001, BDRip]";
+
+        var candidates = RutrackerTitleParser.ExtractRecoveryCandidates(rawTitle, "movie");
+
+        Assert.Equal(
+            new[] { "Местно заглавие", "Original Title", "Alternate Title", "English Title" },
+            candidates.Select(candidate => candidate.Title));
+        Assert.Equal(3, RutrackerTitleParser.Parse(rawTitle, "movie").Candidates.Count);
+    }
+
+    [Fact]
+    public void RecoveryCandidatesPreserveEmbeddedSlashesAndExcludeSeriesMarkers()
+    {
+        var candidates = RutrackerTitleParser.ExtractRecoveryCandidates(
+            "Локално / Face/Off / Сезон: 1 / Серии: 1-8 [1997]", "series_complete");
+
+        Assert.Equal(new[] { "Локално", "Face/Off" }, candidates.Select(candidate => candidate.Title));
+        Assert.Empty(RutrackerTitleParser.ExtractRecoveryCandidates(null));
+    }
+
+    [Fact]
+    public void RecoveryCandidatesAreBoundedByRawTitleLength()
+    {
+        var rawTitle = string.Join(" / ", Enumerable.Range(1, 15).Select(index => $"Title {index}")) + " [2001]";
+
+        Assert.Equal(15, RutrackerTitleParser.ExtractRecoveryCandidates(rawTitle, "movie").Count);
+        Assert.Empty(RutrackerTitleParser.ExtractRecoveryCandidates(new string('A', 2049), "movie"));
     }
 
     [Fact]

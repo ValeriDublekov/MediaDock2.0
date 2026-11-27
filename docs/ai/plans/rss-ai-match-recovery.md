@@ -1,6 +1,16 @@
 # RSS AI Match Recovery
 
-Status: proposed implementation plan, 2026-11-27. No runtime changes authorized by this plan.
+Status: offline preparation started, 2026-11-27. No production rollout or provider requests authorized.
+
+## Implementation Progress
+
+- The owner selected the free Gemini eligibility path and approved deferring deployed-version and project-quota checks while developing offline. Applicability of the provider terms, project-specific limits, and deployed state still require verification before live use.
+- Offline preparation extracts explicit aliases beyond the normal parser's three-candidate limit and plans at most three novel title/year queries, using Unicode-normalized query keys. It is not connected to ingestion or a job, and does not apply matches or call providers.
+- A synthetic test confirms that ordinary title verification cannot see a fourth alias. This is not the independently labeled corpus or the deterministic recovery measurement required by Phase 1; both remain outstanding.
+- Offline components include explicit-alias evidence checks, Stage A/B response validation, Gemini quota decisions and PostgreSQL reservations with input-usage reconciliation. A PostgreSQL selector rejects superseded, already resolved or linked, non-semantic and invalid-identity records; it is not yet connected to a workflow. Single-word titles and explicit director clues require review until independently corroborated.
+- A dedicated OMDb recovery client reserves the persisted six-attempt group limit, including fallback, and the separate daily sub-budget inside the enrichment reserve in one transaction. A denied reservation consumes neither budget. The recovery workflow does not yet create or use this client.
+- The administrator Gemini settings form stores a write-only encrypted key and optional RPM, input TPM and RPD settings. A server-side reader refuses missing quotas and unreadable credentials, but is not yet connected to a provider adapter or recovery job; saving a key alone does not enable AI recovery.
+- Focused unit tests and PostgreSQL quota-reservation integration tests pass. The labeled baseline, recovery state and executor, Gemini adapter, application and concurrency safeguards, manual pilot, history provenance and review, end-to-end integration coverage, and rollout remain unimplemented.
 
 ## Goal And Constraints
 
@@ -8,7 +18,9 @@ Recover RSS titles that deterministic parsing and OMDb matching cannot identify,
 
 Use one bounded background workflow: collect unresolved items, deduplicate identity problems, request structured recommendations in batches, execute novel searches, and ask for candidate selection only when necessary. Prefer abstention over linking the wrong film. Preserve existing manual corrections and country/genre exclusions.
 
-This is the master plan. Implementation phases and their exit criteria are below; create separate phase documents only if execution needs independently maintained tasks. Do not modify the existing in-progress metadata/UI changes as part of planning.
+Start algorithm evaluation with an explicit `AI fix` action on a history row and a separate `AI resolved` history filter. Automatic scheduling and backlog processing remain disabled during this manual pilot. User-triggered jobs obey the same free-tier limits as scheduled work.
+
+This is the master plan, updated with the manual-pilot and rate-limiting requirements on 2026-11-27. Implementation phases and their exit criteria are below; create separate phase documents only if execution needs independently maintained tasks. Preserve unrelated worktree changes during implementation.
 
 ## Evidence And Hypothesis
 
@@ -54,11 +66,13 @@ Keep the requested free-only constraint. If the terms prevent this use, stop at 
 
 Verify actual project/model RPM, TPM, RPD and regional availability in AI Studio. Limits are project-scoped, not key-scoped; documented daily reset is midnight Pacific time, distinct from OMDb's local UTC budget. Do not hardcode a generic free-tier quota from a blog post.
 
+EEA means European Economic Area: the EU member states plus Norway, Iceland, and Liechtenstein. Throttling addresses quota consumption; it does not change contractual eligibility. Keep those two checks separate.
+
 Sources checked on 2026-11-27: [model](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), [pricing](https://aistudio.google.com/docs/pricing), [limits](https://aistudio.google.com/docs/rate-limits), [structured outputs](https://aistudio.google.com/docs/structured-output), and [terms](https://aistudio.google.com/docs/terms). Recheck before rollout. Data-use terms differ by region and billing state; do not assume the generic free-tier training statement applies identically in the EEA.
 
 ## Recovery Pipeline
 
-1. Finish normal ingestion unchanged and durably enqueue eligible semantic failures for a separate recovery job. Backfill retained history explicitly, including terminal items; do not reset all item states or rescan feeds.
+1. In the initial pilot, enqueue a selected eligible history item only when the user clicks `AI fix`. Finish normal ingestion unchanged. Once automatic processing is explicitly enabled, durably enqueue eligible semantic failures after scans; backfill retained history only through an explicit bounded job. Do not reset all item states or rescan feeds.
 2. Select only the latest valid, unresolved item with a usable source and torrent identity. Exclude feed/network/auth/quota/budget errors and deliberate country/genre exclusions. Treat malformed entries with no usable identifying information as manual-only.
 3. Perform deterministic preparation: extract remaining explicit aliases from the full raw title, retain director/country/year/season clues, consult existing exact IMDb/cache evidence, and remove previously attempted effective queries. Make bounded unused-alias lookups before AI where evidence is sufficient.
 4. Group only conservatively equivalent identity problems across releases: normalized aliases, media type, movie year or series semantics, plus non-conflicting director/country clues. Never merge by short title or failure reason alone. Batch independent groups by stage, media type, and failure family.
@@ -89,6 +103,16 @@ These are initial application caps to calibrate, not provider quota guarantees:
 Reserve enough remaining OMDb capacity for candidate verification before searching. A central HTTP-attempt limiter must enforce the six-attempt cap inside the client, not only count high-level resolver calls afterward. Persist attempts before sending; a crash may spend quota without a usable result.
 
 Recovery must not consume the protected ordinary-RSS reserve: give recovery a distinct purpose classified into the existing enrichment bucket, plus its own sub-budget. This requires an explicit budget-contract update because current non-RSS purposes are grouped as enrichment. Stop/defer when any shared or recovery cap is reached.
+
+### Gemini Free-Tier Limiter
+
+- Configure the selected project's actual model-specific RPM, input TPM, RPD and any additional applicable token limits. Treat missing quota configuration as not ready, not unlimited. Default to a conservative configurable safety margin below the published/project limit, initially 20 percent.
+- Use one shared limiter for every Gemini request, including manual `AI fix`, candidate selection, scheduled work and transport retries. Reserve request and conservative token capacity atomically before HTTP dispatch; persist daily counts and minute-window reservations so concurrent API instances and restarts cannot reset the allowance.
+- Pace dispatches as well as enforcing rolling minute-window request/token totals, avoiding bursts at minute boundaries. Reserve input capacity using a conservative local estimate that includes instructions and schema; bound output/thinking separately and meter them where provider limits require it. Reconcile from actual usage; retain conservative reservations after an unknown outcome. Estimation cannot guarantee that the provider never returns `429`.
+- If a request cannot fit the remaining TPM allowance, split the batch or defer it. If even one item exceeds the configured request capacity, show a bounded-input/review outcome instead of repeatedly queueing it.
+- When capacity is temporarily unavailable, retain the job with `next_attempt_at` and show `Waiting for Gemini quota` with the next eligible time. Release the dispatcher/advisory lock rather than sleeping while holding it. Daily usage resets using Pacific calendar boundaries with daylight-saving handling, not a fixed UTC offset.
+- Respect provider `Retry-After` or quota retry metadata; distinguish minute throttling from daily exhaustion when evidence permits. Unexpected `429` reduces dispatch rate and defers work. Other applications sharing the Google project can consume quota outside this limiter, so use a dedicated project when practical and keep provider responses authoritative.
+- No paid fallback, key rotation, parallel projects to evade quotas, or bypass for an impatient manual retry. A free-tier limit postpones work; it never enables billing.
 
 ## Minimal AI Contracts
 
@@ -150,7 +174,7 @@ Illustration only: 60 groups at batch size 12 need 5 Stage A calls. If 12 groups
 
 Add durable recovery records, not another parallel catalog identity. Keep `imdb_titles` canonical; `torrent_movies`/`torrent_releases` remain source-owned under the existing [data contracts](../DATA_CONTRACTS.md).
 
-Proposed records: recovery items (source identity, latest log, evidence hash/version, group association, state, selected verified IMDb ID, optimistic version), attempts (stage, prompt/model/schema versions, bounded recommendations/candidate snapshots, timestamps, HTTP/AI counts, safe errors), and provider usage reservations. Reuse background-job/event persistence for job lifecycle. Decide exact tables/indexes during Phase 1; avoid a generic agent framework.
+Proposed records: recovery items (source identity, latest log, evidence hash/version, group association, state, selected verified IMDb ID, optimistic version), attempts (stage, prompt/model/schema versions, bounded recommendations/candidate snapshots, timestamps, HTTP/AI counts, safe errors), and provider usage reservations. Persist resolution provenance and the recovery-operation link on the resolved outcome, independently of optional attempt-detail retention. Reuse background-job/event persistence for job lifecycle. Decide exact tables/indexes during Phase 1; avoid a generic agent framework.
 
 States: `pending`, `planned`, `searching`, `awaiting_selection`, `resolved`, `needs_review`, `deferred`, `exhausted`, `superseded`. Keep these separate from existing parse-log retry-state enums unless an explicit compatibility migration is needed. A prompt-version change does not automatically reprocess the backlog.
 
@@ -164,18 +188,34 @@ Commit each completed stage before continuation; do not hold a DB transaction du
 | Acceptance | Application recovery evidence policy; existing match/exclusion policy | Explicit corroboration without manual bypass |
 | Persistence | Existing ingestion upserts and canonical metadata mapping | Verified links, stale-write protection, audit outcomes |
 | Queue/scheduling | API background-job handlers, scheduler, job contracts | Separate bounded recovery job after scans; manual backlog trigger |
-| History/settings | Operations API, web API types/client, history/settings views | Recovery status, attempt details, usage, review and retry actions |
+| History/settings | Operations API, web API types/client, history/settings views | Per-row `AI fix`, persisted provenance, `AI resolved` filter, attempt details and quota-wait status |
 | Tests/fixtures | Existing parsing/matching/metadata/budget/manual-match suites | Offline provider fixtures and focused new recovery tests |
 
 Intentionally unchanged: ordinary successful RSS ingestion, canonical IMDb imports, awards enrichment, recommendations, favorites, personal ratings, manual matching semantics, and network/auth boundaries. Update only their shared budget or contract readers when the new recovery purpose requires it. No speculative legacy identity migration.
 
 History must show every effective query and failure, not just attempted title strings. Preserve original failures for audit and append a resolved outcome through the ingestion conventions so the existing latest-only history logic hides superseded failures. Recovery jobs should not fabricate scan-run ownership. Cleaning old history must not delete active recovery state or validated mappings by accident.
 
+## Manual Pilot And History Review
+
+Extend the existing [HistoryView](../../../web/src/features/history/HistoryView.tsx) and [operations contracts](../../../server/src/MediaDock.Api/Operations/OperationsContracts.cs); retain the current manual `Retry match` action.
+
+- Show an `AI fix` action for the latest eligible unresolved row, with server-provided eligibility and a reason when unavailable. It queues a background job and returns its identity; it does not run provider calls synchronously in the browser request. Duplicate clicks return the active operation rather than creating duplicate work.
+- Initially process only the clicked RSS item. Reuse verified mappings and caches, but do not silently modify all grouped releases or start a backlog run. Multiple explicitly selected/queued items may share one Gemini batch; a single click does not wait indefinitely to fill a batch.
+- Display queued, running, waiting-for-quota, resolved, needs-review and failed/exhausted states. Show the next eligible attempt time for quota waits. Refresh row/job state through existing job-status conventions; retrying the page must not re-enqueue the action.
+- On a verified result, apply the selected item's link using the recovery acceptance policy and append a successful history outcome. An uncertain result shows the proposal for review rather than reporting success. Preserve the existing manual picker for correction.
+- Add `AI resolved` to the history Outcome filter. It selects successful outcomes with persisted AI-assisted provenance across all relevant movie/series feeds, independently of the default failed/unresolved filter. Filtering, count and pagination happen server-side before paging, not on the visible page's items. Compose it with existing source, time/run and search filters where supported.
+- Distinguish resolution methods such as `normal`, `manual`, `recovery_deterministic` and `ai_assisted`. A click that succeeds using only explicit aliases/cache without any AI-derived decision is not falsely marked `AI resolved`. Reusing a previously AI-verified mapping retains AI-assisted provenance even when the current request uses zero Gemini tokens; show that it was reused.
+- Each AI-resolved entry must show the original torrent title, original parsed title/year and failure, final OMDb title/year/type, IMDb ID and title-details/IMDb link, resolution time, and whether it was applied automatically after validation or confirmed by a person. Expand details for proposed queries, candidate evidence, model/prompt version, Gemini request/token usage and OMDb attempt count, without exposing keys or source credentials.
+- Provide review marking (`unreviewed`, `correct`, `incorrect`) so pilot precision can be measured. Review marks alone do not modify catalog links. An incorrect result can open the existing manual correction flow; record any replacement as a later manual resolution and preserve the original AI decision in audit history.
+- Later normal rescans must not erase the ability to find AI-resolved releases. Query durable resolution provenance/current linkage rather than only the newest parse-log event; retain historical AI decisions with a superseded marker when a newer manual correction changes the link. Respect explicit history-retention cleanup, but do not lose provenance merely because an unrelated scan refreshed the release.
+
+Pilot acceptance: click one eligible failure, observe its bounded job, open the resolved title, find it again through `AI resolved` after reload and a subsequent scan, and mark whether the match is correct. Prove a wrong result can be corrected without an older in-flight AI operation overwriting it.
+
 ## Operations And Security
 
 Default `Enabled=false`; modes `shadow`, `review`, and `auto_verified`. Shadow may call approved providers and consume quota but never applies links. Preview collection must make zero external requests. Provide bounded manual selection and backlog runs, not an unrestricted public trigger.
 
-Configure model ID, mode, batch/input/output limits, thinking setting, timeouts, group/HTTP/day caps, quota headroom and retry cooldown. Keep Gemini credentials server-side in existing secret storage; never return them to the browser or include them in logs. Control/setting routes must follow current authorization and anti-forgery rules and retain loopback/interface/firewall policy; do not rely on Google sign-in alone as an authorization boundary.
+Configure model ID, mode, manual-only versus automatic scheduling, batch/input/output limits, thinking setting, timeouts, group/HTTP/day caps, Gemini RPM/TPM/RPD, quota headroom and retry cooldown. Keep Gemini credentials server-side in existing secret storage; never return them to the browser or include them in logs. Control/setting routes must follow current authorization and anti-forgery rules and retain loopback/interface/firewall policy; do not rely on Google sign-in alone as an authorization boundary.
 
 AI inputs are untrusted data. Allowlist actions and IDs, bound all payloads, and never execute model-supplied URLs, SQL, commands or tools. Send title evidence only, not tracker URLs/passkeys, source credentials, user viewing/rating data, cookies, or provider keys. Persist bounded sanitized diagnostics with a retention policy, not unrestricted request-body logs.
 
@@ -193,19 +233,19 @@ Exit: approved provider mode and acceptance rubric; reproducible baseline and fi
 
 ### Phase 2: Offline Vertical Slice
 
-Implement collection/grouping, Gemini port with fixture adapter, bounded executor, evidence validation and durable state/migrations, followed by verified ingestion application in one coherent slice. Scaffold EF migrations through `migrations add`; inspect generated SQL and preserve existing identity ownership. Add fixtures before the first focused suite run.
+Implement collection/grouping, Gemini port with fixture adapter, bounded executor, shared quota limiter, evidence validation and durable state/migrations, followed by verified ingestion application in one coherent slice. Include the minimum history UI/API for per-row `AI fix`, status, result details and the `AI resolved` filter so the next phase can be evaluated through the application. Scaffold EF migrations through `migrations add`; inspect generated SQL and preserve existing identity ownership. Add fixtures before the first focused suite run.
 
-Exit: offline unit and PostgreSQL integration tests prove grouping, limits, retries, terminal recovery, atomic application, manual-wins concurrency and history outcome behavior. No live providers in automated tests.
+Exit: offline unit and PostgreSQL integration tests prove grouping, limits, retries, terminal recovery, atomic application, manual-wins concurrency and history provenance/filter behavior. Obtain approval before frontend tests/browser checks. No live providers in automated tests.
 
-### Phase 3: Gemini And Shadow Evaluation
+### Phase 3: Gemini And Manual Pilot
 
-Add the bounded HTTP adapter and approved credential configuration. Run a small explicitly approved corpus evaluation; use held-out cases to tune prompt/batch/thinking settings. Compare incremental correct recoveries per AI call/token and OMDb attempt against the deterministic baseline. Select the least expensive supported setting meeting precision criteria, not simply the shortest prompt.
+Add the bounded HTTP adapter and approved credential/quota configuration. Keep automatic scheduling/backlog runs off. Start with explicitly selected history rows through `AI fix`, inspect applied results through `AI resolved`, and record correctness reviews. Shadow mode remains available for proposals without writes. Run a small explicitly approved corpus evaluation; use held-out cases to tune prompt/batch/thinking settings. Compare incremental correct recoveries per AI call/token and OMDb attempt against the deterministic baseline. Select the least expensive supported setting meeting precision criteria, not simply the shortest prompt.
 
 Exit: zero false automatic links in the labeled acceptance set, manual review of proposed auto-links, observed quota behavior, and measured usage. A small clean sample does not prove a universal zero-error rate; uncertain classes stay review-only.
 
 ### Phase 4: History And Controlled Rollout
 
-Add history review, proposed name/year, candidate evidence, resolved IMDb ID, retry/exhaustion reasons, usage and job controls using existing UI patterns. Preserve manual candidate selection. Decide whether to generalize the existing movie-only unresolved filter to movie/series/all without breaking existing callers. Start in review mode with a bounded backlog batch; enable auto-verified classes only after inspection. Schedule recovery after persisted scans through durable jobs, without blocking ordinary ingestion.
+Complete review marking, candidate evidence, retry/exhaustion reasons, usage and batch controls using existing UI patterns. Preserve manual candidate selection. Generalize the existing movie-only unresolved filter to movie/series/all without breaking existing callers, if not already done for the pilot. Only after explicit owner approval, start a bounded backlog batch in review mode and enable auto-verified classes that passed inspection. Schedule recovery after persisted scans through durable jobs, without blocking ordinary ingestion.
 
 Exit: approved UI verification, bounded pilot results reviewed, idempotent subsequent scans, and an operator rollback switch. Rollback disables new recovery, preserves audit/mappings, and reverses only explicitly identified wrong links with version checks; no destructive blanket rollback.
 
@@ -221,6 +261,8 @@ python -B scripts/check_markdown_links.py
 ```
 
 Required regression scenarios include missing English alias; legitimate original-language title; punctuation/Unicode variants; wrong parsed year versus wrong remake; ambiguous short title; director conflict; missing search details; series season versus premiere year; duplicate releases across sources; different works sharing a name; stale/manual resolution; crash between provider and DB; concurrent claims; cache hit/negative expiry; implicit fallback budget; provider quota/reset/timeouts; malformed/truncated/blocked AI output; missing/duplicate/unknown group/candidate IDs; prompt injection; changed exclusions; history cleanup; disabled/unavailable AI; and unchanged-evidence rescan with zero repeated AI calls.
+
+Additional pilot regressions: duplicate `AI fix` clicks; one click affects one item only; quota waits without consuming a request; rolling-minute boundary bursts; TPM batch split; daily Pacific/DST reset; quota reservations across restart/concurrent workers; retries counted in all applicable limits; correct server-side `AI resolved` totals/paging; deterministic-only recovery not mislabeled AI; reused AI mapping provenance; AI outcome discoverable after a normal rescan; review marking; and manual correction superseding the AI link without losing audit evidence. Extend the existing HistoryView tests for the UI contracts.
 
 After frontend edits, ask and wait before the `web` suite or any browser/Playwright check. Require Docker-backed integration coverage for the implemented slice; report Docker unavailability as a blocker. After focused checks, ask before `python -B scripts/run_tests.py all`. The post-push server deployment gate includes web lint/tests/build, server unit/integration tests, and an API image build; local `all` catches failures earlier but is not identical to that Linux gate.
 

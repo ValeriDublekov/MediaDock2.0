@@ -6,6 +6,7 @@ public sealed class OmdbDailyUsage
     public int TotalRequests { get; set; }
     public int TorrentRequests { get; set; }
     public int OscarRequests { get; set; }
+    public int RecoveryRequests { get; set; }
     public bool ProviderQuotaExceeded { get; set; }
     public bool DailyRequestLimitReached { get; set; }
     public string? LastErrorCode { get; set; }

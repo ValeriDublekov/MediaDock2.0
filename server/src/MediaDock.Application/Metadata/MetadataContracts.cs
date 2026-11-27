@@ -21,13 +21,15 @@ public enum OmdbRequestPurpose
     GoldenGlobeEnrichment,
     ImdbTitleEnrichment,
     InteractiveLookup,
-    InteractiveDiagnostic
+    InteractiveDiagnostic,
+    RssMatchRecovery
 }
 
 public static class OmdbRequestBudgetLimits
 {
     public const int MaximumDailyRequests = 1000;
     public const int MaximumDailyEnrichmentRequests = 900;
+    public const int MaximumDailyRecoveryRequests = 30;
 }
 
 public sealed record MetadataDetails(
@@ -115,6 +117,22 @@ public interface IOmdbClient
 public interface IOmdbClientFactory
 {
     IOmdbClient Create(string apiKey, int dailyRequestLimit);
+
+    IOmdbClient CreateRecovery(string apiKey, int dailyRequestLimit, Guid groupId) =>
+        throw new NotSupportedException("Recovery clients are not supported by this factory.");
+}
+
+public enum OmdbRecoveryReservation
+{
+    Allowed,
+    AttemptBudgetExhausted,
+    DailyBudgetExhausted
+}
+
+public interface IOmdbAttemptBudget
+{
+    Task<OmdbRecoveryReservation> TryReserveRequestAsync(
+        DateOnly utcDate, int dailyRequestLimit, DateTimeOffset requestAt, CancellationToken cancellationToken = default);
 }
 
 public interface IOmdbRequestBudget

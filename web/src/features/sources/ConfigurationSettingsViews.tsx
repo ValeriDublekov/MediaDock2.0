@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { addPersonalRating, enqueuePersonalRatingsEnrichment, getOmdbDailyUsage, getPersonalRatings, getPersonalRatingsEnrichmentJob, getProviderSettings, getVersion, removePersonalRating, testOmdbApi, updateProviderSettings } from '../../api/client'
-import type { BackgroundJob, OmdbDailyUsage, OmdbDiagnostic, PageResponse, PersonalRating, PersonalRatingsSort, ProviderSettings, ProviderSettingsInput, SystemVersion } from '../../api/types'
+import { addPersonalRating, enqueuePersonalRatingsEnrichment, getGeminiSettings, getOmdbDailyUsage, getPersonalRatings, getPersonalRatingsEnrichmentJob, getProviderSettings, getVersion, removePersonalRating, testOmdbApi, updateGeminiSettings, updateProviderSettings } from '../../api/client'
+import type { BackgroundJob, GeminiSettings, OmdbDailyUsage, OmdbDiagnostic, PageResponse, PersonalRating, PersonalRatingsSort, ProviderSettings, ProviderSettingsInput, SystemVersion } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/Feedback'
 import { EmptyState } from '../../components/Feedback'
 import { ImdbCandidatePicker } from '../../components/ImdbCandidatePicker'
@@ -271,6 +271,81 @@ export function PersonalRatingsView() {
         onClose={() => setAddRatingOpen(false)}
         target={{ source: 'manual', list: 'personal-ratings' }}
       />}
+    </section>
+  )
+}
+
+export function GeminiProviderView() {
+  const [settings, setSettings] = useState<GeminiSettings | null>(null)
+  const [apiKey, setApiKey] = useState('')
+  const [clearApiKey, setClearApiKey] = useState(false)
+  const [requestsPerMinute, setRequestsPerMinute] = useState('')
+  const [inputTokensPerMinute, setInputTokensPerMinute] = useState('')
+  const [requestsPerDay, setRequestsPerDay] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    getGeminiSettings().then((value) => {
+      if (!active) return
+      setSettings(value)
+      setRequestsPerMinute(value.requestsPerMinute?.toString() ?? '')
+      setInputTokensPerMinute(value.inputTokensPerMinute?.toString() ?? '')
+      setRequestsPerDay(value.requestsPerDay?.toString() ?? '')
+    }).catch((failure: unknown) => {
+      if (active) setError(failure instanceof Error ? failure.message : 'Could not load Gemini settings.')
+    })
+    return () => { active = false }
+  }, [loadAttempt])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setSaved(false)
+    setError(null)
+    try {
+      const result = await updateGeminiSettings({
+        apiKey: apiKey || null,
+        clearApiKey,
+        requestsPerMinute: requestsPerMinute ? Number(requestsPerMinute) : null,
+        inputTokensPerMinute: inputTokensPerMinute ? Number(inputTokensPerMinute) : null,
+        requestsPerDay: requestsPerDay ? Number(requestsPerDay) : null,
+      })
+      setSettings(result)
+      setApiKey('')
+      setClearApiKey(false)
+      setSaved(true)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save Gemini settings.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!settings && error) return <ErrorState message={error} onRetry={() => { setError(null); setLoadAttempt((attempt) => attempt + 1) }} />
+  if (!settings) return <LoadingState label="Loading Gemini settings" />
+
+  return (
+    <section aria-labelledby="gemini-heading" className="management-section">
+      <h2 id="gemini-heading">Gemini provider</h2>
+      <p className="section-caption">Model: gemini-3.5-flash-lite. Recovery is not yet available.</p>
+      <form className="settings-form" onSubmit={save}>
+        <div className="field">
+          <label htmlFor="gemini-api-key">Gemini API key</label>
+          <input autoComplete="new-password" id="gemini-api-key" maxLength={512} onChange={(event) => { setApiKey(event.target.value); setClearApiKey(false) }} placeholder={settings.apiKeyConfigured ? 'Leave blank to keep saved key' : 'Enter API key'} type="password" value={apiKey} />
+          {settings.apiKeyConfigured && <span className="state-pill is-enriched">Key configured</span>}
+        </div>
+        <label className="checkbox-field"><input checked={clearApiKey} disabled={!settings.apiKeyConfigured} onChange={(event) => { setApiKey(''); setClearApiKey(event.target.checked) }} type="checkbox" /> Clear saved key</label>
+        <div className="field"><label htmlFor="gemini-rpm">Requests per minute</label><input id="gemini-rpm" min="1" max="1000000" onChange={(event) => setRequestsPerMinute(event.target.value)} type="number" value={requestsPerMinute} /></div>
+        <div className="field"><label htmlFor="gemini-tpm">Input tokens per minute</label><input id="gemini-tpm" min="1" max="1000000000" onChange={(event) => setInputTokensPerMinute(event.target.value)} type="number" value={inputTokensPerMinute} /></div>
+        <div className="field"><label htmlFor="gemini-rpd">Requests per day</label><input id="gemini-rpd" min="1" max="1000000000" onChange={(event) => setRequestsPerDay(event.target.value)} type="number" value={requestsPerDay} /></div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {saved && <p className="form-message" role="status">Gemini settings saved.</p>}
+        <div className="form-actions"><button className="button" disabled={saving} type="submit">{saving ? 'Saving...' : 'Save Gemini settings'}</button></div>
+      </form>
     </section>
   )
 }

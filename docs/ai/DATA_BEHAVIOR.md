@@ -38,6 +38,8 @@ All OMDb requests share a persisted PostgreSQL budget by UTC day. Each HTTP atte
 
 ## Cache And Coordination
 
+RSS match recovery has its own persisted 30-request UTC-day OMDb sub-budget within the enrichment bucket. A dedicated recovery client additionally reserves at most six attempts per recovery group before HTTP dispatch, including implicit fallbacks. These limits are implemented but not yet used by a recovery workflow. The per-group counter and recovery daily counter are not reset by OMDb diagnostics.
+
 The dispatcher holds a PostgreSQL session advisory lock while it runs a claimed RSS scan, Oscar/Golden Globes enrichment job, or dataset import. A competing dispatcher leaves queued work for a later poll; this lock does not serialize ordinary API writes. See [`PostgresAdvisoryScanLock`](../../server/src/MediaDock.Infrastructure/Ingestion/PostgresAdvisoryScanLock.cs) and [`BackgroundJobDispatcher`](../../server/src/MediaDock.Api/BackgroundJobs/BackgroundJobDispatcher.cs).
 
 ## Recommendation Vote Freshness

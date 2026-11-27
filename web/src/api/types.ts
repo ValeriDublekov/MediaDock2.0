@@ -412,6 +412,18 @@ export interface Recommendation {
 
 export type MovieRecommendation = Recommendation
 
+export interface GeminiSettings {
+  apiKeyConfigured: boolean
+  requestsPerMinute: number | null
+  inputTokensPerMinute: number | null
+  requestsPerDay: number | null
+}
+
+export interface GeminiSettingsInput extends Omit<GeminiSettings, 'apiKeyConfigured'> {
+  apiKey: string | null
+  clearApiKey: boolean
+}
+
 export interface ProviderSettings {
   omdbApiKeyConfigured: boolean
   omdbDailyRequestLimit: number

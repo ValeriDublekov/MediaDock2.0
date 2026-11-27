@@ -7,6 +7,64 @@ namespace MediaDock.UnitTests;
 public sealed class OmdbClientBudgetTests
 {
     [Fact]
+    public async Task AttemptBudgetStopsImplicitFallbackBeforeHttpDispatch()
+    {
+        var budget = new SequentialAttemptBudget(true, false);
+        var handler = new NotFoundHandler();
+        using var httpClient = new HttpClient(handler);
+        var client = new OmdbClient(httpClient, "test-key", attemptBudget: budget);
+
+        var result = await client.LookupAsync("Example Film", 1984, "movie", requestPurpose: OmdbRequestPurpose.RssMatchRecovery);
+
+        Assert.Equal(MetadataLookupStatus.RequestBudgetExhausted, result.Status);
+        Assert.Equal("attempt_budget_exhausted", result.ErrorCode);
+        Assert.Equal(1, result.HttpAttempts);
+        Assert.Equal(1, handler.RequestCount);
+        Assert.Equal(2, budget.ReservationCount);
+    }
+
+    [Fact]
+    public async Task AttemptBudgetStopsSearchBeforeHttpDispatch()
+    {
+        var budget = new SequentialAttemptBudget(false);
+        var handler = new SearchResultsHandler();
+        using var httpClient = new HttpClient(handler);
+        var client = new OmdbClient(httpClient, "test-key", attemptBudget: budget);
+
+        var result = await client.SearchAsync("Example Film", "movie", 1, requestPurpose: OmdbRequestPurpose.RssMatchRecovery);
+
+        Assert.Equal(MetadataLookupStatus.RequestBudgetExhausted, result.Status);
+        Assert.Equal("attempt_budget_exhausted", result.ErrorCode);
+        Assert.Equal(0, result.HttpAttempts);
+        Assert.Equal(0, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task RecoveryPurposeAndAttemptBudgetMustBeUsedTogether()
+    {
+        var handler = new NotFoundHandler();
+        using var httpClient = new HttpClient(handler);
+        var ordinaryClient = new OmdbClient(httpClient, "test-key");
+        var recoveryClient = new OmdbClient(httpClient, "test-key", attemptBudget: new SequentialAttemptBudget(true));
+
+        var missingBudget = await ordinaryClient.LookupAsync("Example", null, "movie", requestPurpose: OmdbRequestPurpose.RssMatchRecovery);
+        var wrongPurpose = await recoveryClient.LookupAsync("Example", null, "movie");
+        Assert.Equal("invalid_recovery_budget", missingBudget.ErrorCode);
+        Assert.Equal("invalid_recovery_budget", wrongPurpose.ErrorCode);
+        Assert.Equal(0, handler.RequestCount);
+    }
+
+    private sealed class SequentialAttemptBudget(params bool[] results) : IOmdbAttemptBudget
+    {
+        public int ReservationCount { get; private set; }
+
+        public Task<OmdbRecoveryReservation> TryReserveRequestAsync(
+            DateOnly utcDate, int dailyRequestLimit, DateTimeOffset requestAt, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ReservationCount < results.Length && results[ReservationCount++]
+                ? OmdbRecoveryReservation.Allowed : OmdbRecoveryReservation.AttemptBudgetExhausted);
+    }
+
+    [Fact]
     public async Task LookupDoesNotSendFallbackWhenBudgetIsExhausted()
     {
         var budget = new SequentialRequestBudget(true, false);

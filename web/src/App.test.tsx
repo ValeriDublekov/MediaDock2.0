@@ -81,6 +81,7 @@ vi.mock('./features/sources/SourceSettingsView', () => ({
 vi.mock('./features/sources/ConfigurationSettingsViews', () => ({
   IngestionSettingsView: () => <div>Ingestion route content</div>,
   OmdbProviderView: () => <div>OMDb route content</div>,
+  GeminiProviderView: () => <div>Gemini route content</div>,
   PersonalRatingsView: () => {
     const [hasImportResult, setHasImportResult] = useState(false)
     return <div>

@@ -32,6 +32,7 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
 
     internal MediaDockDbContext Db { get; }
     internal HttpClient Client { get; }
+    internal IServiceProvider Services => _factory.Services;
     internal string ConnectionString => _postgres.GetConnectionString();
 
     internal static async Task<CatalogApiTestHost> CreateAsync(

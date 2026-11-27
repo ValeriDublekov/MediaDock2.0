@@ -81,6 +81,7 @@ public static class ApiServiceCollectionExtensions
 		services.AddScoped<IOscarApiService, OscarApiService>();
 		services.AddScoped<IGoldenGlobeApiService, GoldenGlobeApiService>();
 		services.AddScoped<ISourceSettingsApiService, SourceSettingsApiService>();
+		services.AddScoped<GeminiRuntimeConfigurationReader>();
 		services.AddScoped<IRecommendationSettingsApiService, RecommendationSettingsApiService>();
 		services.AddScoped<IOperationalHistoryApiService, OperationalHistoryApiService>();
 		services.AddScoped<IReadinessService, ReadinessService>();
