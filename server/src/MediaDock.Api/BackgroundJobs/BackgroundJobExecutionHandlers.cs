@@ -35,6 +35,16 @@ internal interface IBackgroundJobHandler
 
 internal sealed record BackgroundJobExecutionResult(string Status, object? Summary = null);
 
+internal sealed class RecoveryPilotBackgroundJobHandler(RecoveryPilotService recovery) : IBackgroundJobHandler
+{
+    public async Task<BackgroundJobExecutionResult> ExecuteAsync(BackgroundJobExecutionContext context, CancellationToken cancellationToken)
+    {
+        await context.SetStageAsync("recovery", "Recovery started.", cancellationToken);
+        var result = await recovery.RunJobAsync(context.Job.Id, cancellationToken);
+        return new BackgroundJobExecutionResult("succeeded", new { recovery = result });
+    }
+}
+
 internal sealed class BackgroundJobExecutionContext(
     BackgroundJob job,
     Func<CancellationToken, Task> loadProviderSettingsAsync,

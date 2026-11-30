@@ -41,6 +41,8 @@ services:
       ForwardedHeaders__TrustedNetwork: ${FORWARDED_HEADERS_TRUSTED_NETWORK:-}
       SecurityHeaders__Hsts__Enabled: ${HSTS_ENABLED:-false}
       DataProtection__KeysPath: /var/lib/aspnet/DataProtection-Keys
+      RecoveryPilot__LiveEnabled: ${RECOVERY_PILOT_LIVE_ENABLED:-false}
+      RecoveryPilot__GeminiModel: ${RECOVERY_PILOT_GEMINI_MODEL:-}
       AbuseControls__RateLimits__Authentication__PermitLimit: ${API_RATE_LIMIT_AUTHENTICATION_PERMIT_LIMIT:-}
       AbuseControls__RateLimits__Authentication__WindowSeconds: ${API_RATE_LIMIT_AUTHENTICATION_WINDOW_SECONDS:-}
       AbuseControls__RateLimits__Registration__PermitLimit: ${API_RATE_LIMIT_REGISTRATION_PERMIT_LIMIT:-}

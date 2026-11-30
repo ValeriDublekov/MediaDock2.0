@@ -9,6 +9,29 @@ namespace MediaDock.IntegrationTests;
 public sealed class GeminiQuotaLimiterTests
 {
     [Fact]
+    public async Task ProviderThrottleSurvivesContextsAndCannotBeShortened()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_throttle_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var firstContext = new MediaDockDbContext(options);
+        await firstContext.Database.MigrateAsync();
+        var firstLimiter = new PostgresGeminiQuotaLimiter(firstContext);
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var limits = new GeminiQuotaLimits(60, 1000, 100, 0);
+        var reservation = await firstLimiter.TryReserveAsync(limits, now, 100);
+
+        await using var secondContext = new MediaDockDbContext(options);
+        var secondLimiter = new PostgresGeminiQuotaLimiter(secondContext);
+        await secondLimiter.RecordProviderThrottleAsync(reservation.ReservationId!.Value, now.AddMinutes(5));
+        await firstLimiter.RecordProviderThrottleAsync(reservation.ReservationId.Value, now.AddMinutes(2));
+        var blocked = await secondLimiter.TryReserveAsync(limits, now.AddMinutes(3), 100);
+        Assert.Equal("provider_quota", blocked.Decision.Reason);
+        Assert.Equal(now.AddMinutes(5), blocked.Decision.NextAttemptAt);
+        Assert.True((await secondLimiter.TryReserveAsync(limits, now.AddMinutes(5), 100)).Decision.Allowed);
+    }
+
+    [Fact]
     public async Task ReconciledUsageChangesCapacityAcrossContexts()
     {
         await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_reconcile_test").Build();

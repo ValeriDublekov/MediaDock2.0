@@ -528,6 +528,15 @@ export interface ParseLog {
   canRetryMatch: boolean
 }
 
+export interface RecoveryPilot {
+  status: 'unavailable' | 'eligible' | 'queued' | 'running' | 'proposal' | 'needs_review' | 'failed'
+  reason: string | null
+  operationId: string | null
+  jobId: number | null
+  query: string | null
+  candidate: ImdbCandidate | null
+}
+
 export interface ScanRun {
   id: number
   startedAt: string

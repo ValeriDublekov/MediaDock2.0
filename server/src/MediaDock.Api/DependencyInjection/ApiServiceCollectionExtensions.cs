@@ -15,6 +15,7 @@ using MediaDock.Api.OscarAwards;
 using MediaDock.Api.PersonalRatings;
 using MediaDock.Api.Recommendations;
 using MediaDock.Api.Sources;
+using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.GoldenGlobes;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Metadata;
@@ -53,8 +54,12 @@ public static class ApiServiceCollectionExtensions
 			client.Timeout = TimeSpan.FromMinutes(10));
 		services.AddScoped<BackgroundJobApiService>();
 		services.AddScoped<BackgroundJobScheduler>();
+		services.AddScoped<RecoveryPilotService>();
+		services.AddSingleton<Func<PostgresGeminiQuotaLimiter, TimeProvider, string, string, GeminiQuotaLimits, GeminiRecoveryRecommendationAdapter>>(
+			_ => (limiter, clock, model, key, limits) => GeminiRecoveryRecommendationAdapter.Create(limiter, clock, true, model, key, limits));
 		services.AddScoped(typeof(IBackgroundJobServiceFactory<>), typeof(BackgroundJobServiceFactory<>));
 		services.AddKeyedScoped<IBackgroundJobHandler, RssScanBackgroundJobHandler>("rss_scan");
+		services.AddKeyedScoped<IBackgroundJobHandler, RecoveryPilotBackgroundJobHandler>("rss_match_recovery");
 		services.AddKeyedScoped<IBackgroundJobHandler, OscarImportBackgroundJobHandler>("oscar_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, GoldenGlobeImportBackgroundJobHandler>("golden_globe_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbTitleImportBackgroundJobHandler>("imdb_title_import");

@@ -295,7 +295,7 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                     b.ToTable("background_jobs", null, t =>
                         {
-                            t.HasCheckConstraint("ck_background_jobs_input_type", "(job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import') AND (input_bytes IS NOT NULL OR status IN ('succeeded', 'partial', 'failed'))) OR (job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery') AND input_bytes IS NULL)");
+                            t.HasCheckConstraint("ck_background_jobs_input_type", "(job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import') AND (input_bytes IS NOT NULL OR status IN ('succeeded', 'partial', 'failed'))) OR (job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery') AND input_bytes IS NULL)");
 
                             t.HasCheckConstraint("ck_background_jobs_lifecycle", "(status = 'queued' AND started_at IS NULL AND finished_at IS NULL) OR (status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL) OR (status IN ('succeeded', 'partial', 'failed') AND started_at IS NOT NULL AND finished_at IS NOT NULL)");
 
@@ -305,9 +305,9 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_background_jobs_trigger", "trigger IN ('manual', 'schedule', 'quota_recovery')");
 
-                            t.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery')");
+                            t.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery')");
 
-                            t.HasCheckConstraint("ck_background_jobs_type_trigger", "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment') AND trigger = 'manual')");
+                            t.HasCheckConstraint("ck_background_jobs_type_trigger", "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'rss_match_recovery') AND trigger = 'manual')");
                         });
                 });
 
@@ -433,6 +433,10 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.Property<int>("InputTokens")
                         .HasColumnType("integer")
                         .HasColumnName("input_tokens");
+
+                    b.Property<DateTimeOffset?>("ProviderBlockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("provider_blocked_until");
 
                     b.Property<DateTimeOffset>("ReservedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1516,6 +1520,62 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryAiDecision", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("Stage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("stage");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("ContractVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contract_version");
+
+                    b.Property<string>("DecisionJson")
+                        .HasColumnType("text")
+                        .HasColumnName("decision_json");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("model");
+
+                    b.Property<Guid>("ReservationLeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reservation_lease_id");
+
+                    b.Property<long>("ReservationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reservation_version");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.HasKey("OperationId", "Stage")
+                        .HasName("pk_recovery_ai_decisions");
+
+                    b.ToTable("recovery_ai_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_recovery_ai_decisions_completion", "(completed_at IS NULL) = (decision_json IS NULL)");
+
+                            t.HasCheckConstraint("ck_recovery_ai_decisions_size", "decision_json IS NULL OR length(decision_json) <= 8192");
+
+                            t.HasCheckConstraint("ck_recovery_ai_decisions_stage", "stage IN ('recommend', 'select', 'final_select')");
+                        });
+                });
+
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryNovelQuery", b =>
                 {
                     b.Property<long>("Id")
@@ -1525,18 +1585,44 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
                     b.Property<Guid>("GroupId")
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
+
+                    b.Property<int?>("HttpAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("http_attempts");
 
                     b.Property<string>("NormalizedTitle")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("normalized_title");
 
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("unknown")
+                        .HasColumnName("outcome");
+
                     b.Property<DateTimeOffset>("ReservedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reserved_at");
+
+                    b.Property<string>("ResultImdbId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("result_imdb_id");
+
+                    b.Property<string>("ResultMetadataJson")
+                        .HasMaxLength(32768)
+                        .HasColumnType("character varying(32768)")
+                        .HasColumnName("result_metadata_json");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1561,6 +1647,10 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                     b.ToTable("recovery_novel_queries", null, t =>
                         {
+                            t.HasCheckConstraint("ck_recovery_novel_queries_completion", "(outcome = 'unknown' AND completed_at IS NULL AND http_attempts IS NULL AND result_imdb_id IS NULL) OR (outcome <> 'unknown' AND completed_at IS NOT NULL AND http_attempts IS NOT NULL AND http_attempts BETWEEN 0 AND 6 AND ((outcome = 'found' AND result_imdb_id IS NOT NULL) OR (outcome <> 'found' AND result_imdb_id IS NULL)))");
+
+                            t.HasCheckConstraint("ck_recovery_novel_queries_outcome", "outcome IN ('unknown', 'found', 'not_found', 'failed')");
+
                             t.HasCheckConstraint("ck_recovery_novel_queries_year_key", "year_key = COALESCE(year, 0)");
                         });
                 });
@@ -1581,6 +1671,86 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.ToTable("recovery_omdb_attempt_counts", null, t =>
                         {
                             t.HasCheckConstraint("ck_recovery_omdb_attempt_counts_attempts", "attempts BETWEEN 1 AND 6");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long?>("BackgroundJobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("background_job_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EvidenceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("evidence_fingerprint");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<long>("OriginalLogId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("original_log_id");
+
+                    b.Property<long>("SourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceItemKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source_item_key");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recovery_operations");
+
+                    b.HasIndex("BackgroundJobId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_recovery_operations_background_job");
+
+                    b.HasIndex("EvidenceFingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("ux_recovery_operations_evidence");
+
+                    b.ToTable("recovery_operations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_recovery_operations_lease", "(lease_id IS NULL) = (lease_until IS NULL)");
+
+                            t.HasCheckConstraint("ck_recovery_operations_state", "state IN ('pending', 'planned', 'searching', 'awaiting_selection', 'deferred', 'needs_review', 'exhausted', 'superseded')");
+
+                            t.HasCheckConstraint("ck_recovery_operations_version", "version >= 0");
                         });
                 });
 
@@ -2280,6 +2450,25 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.Navigation("ImdbTitle");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryAiDecision", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.RecoveryOperation", null)
+                        .WithMany()
+                        .HasForeignKey("OperationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recovery_ai_decisions_operation");
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RecoveryOperation", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.BackgroundJob", null)
+                        .WithMany()
+                        .HasForeignKey("BackgroundJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_recovery_operations_background_job");
                 });
 
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.RegistrationRequest", b =>

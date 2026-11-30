@@ -22,6 +22,8 @@ public sealed class MediaDockDbContext : DbContext
     public DbSet<GeminiQuotaReservationEntity> GeminiQuotaReservations => Set<GeminiQuotaReservationEntity>();
     public DbSet<RecoveryOmdbAttemptCount> RecoveryOmdbAttemptCounts => Set<RecoveryOmdbAttemptCount>();
     public DbSet<RecoveryNovelQuery> RecoveryNovelQueries => Set<RecoveryNovelQuery>();
+    public DbSet<RecoveryOperation> RecoveryOperations => Set<RecoveryOperation>();
+    public DbSet<RecoveryAiDecision> RecoveryAiDecisions => Set<RecoveryAiDecision>();
     public DbSet<OscarMovie> OscarMovies => Set<OscarMovie>();
     public DbSet<OscarNomination> OscarNominations => Set<OscarNomination>();
     public DbSet<OscarEnrichmentRun> OscarEnrichmentRuns => Set<OscarEnrichmentRun>();

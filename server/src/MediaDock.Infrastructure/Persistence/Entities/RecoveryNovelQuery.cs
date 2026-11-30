@@ -9,4 +9,9 @@ public sealed class RecoveryNovelQuery
     public int? Year { get; set; }
     public int YearKey { get; set; }
     public DateTimeOffset ReservedAt { get; set; }
+    public string Outcome { get; set; } = "unknown";
+    public DateTimeOffset? CompletedAt { get; set; }
+    public string? ResultImdbId { get; set; }
+    public string? ResultMetadataJson { get; set; }
+    public int? HttpAttempts { get; set; }
 }

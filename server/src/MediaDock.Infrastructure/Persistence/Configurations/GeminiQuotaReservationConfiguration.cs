@@ -14,6 +14,7 @@ internal sealed class GeminiQuotaReservationConfiguration : IEntityTypeConfigura
         builder.Property(entity => entity.Id).HasColumnName("id");
         builder.Property(entity => entity.ReservedAt).HasColumnName("reserved_at").IsRequired();
         builder.Property(entity => entity.InputTokens).HasColumnName("input_tokens").IsRequired();
+        builder.Property(entity => entity.ProviderBlockedUntil).HasColumnName("provider_blocked_until");
         builder.HasIndex(entity => entity.ReservedAt).HasDatabaseName("ix_gemini_quota_reservations_reserved_at");
     }
 }

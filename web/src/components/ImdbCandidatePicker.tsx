@@ -16,7 +16,7 @@ import { formatWords } from '../shared/format'
 
 export type ImdbCandidateTarget =
   | { source: 'catalog'; id: number; title: string; rawTitle: string }
-  | { source: 'parse-log'; id: number; title: string; rawTitle: string }
+  | { source: 'parse-log'; id: number; title: string; rawTitle: string; proposal?: { candidate: ImdbCandidate; operationId: string; query: string; reason: string } }
   | { source: 'manual'; list: 'favorites' | 'ignored' | 'personal-ratings' | 'imdb-titles' }
 
 export function ImdbCandidatePicker({
@@ -32,7 +32,9 @@ export function ImdbCandidatePicker({
   const [titleQuery, setTitleQuery] = useState(target.source === 'manual' ? '' : target.title)
   const [searchedTitle, setSearchedTitle] = useState<string | null>(null)
   const [imdbIdQuery, setImdbIdQuery] = useState('')
-  const [searchResult, setSearchResult] = useState<ImdbCandidateSearch | null>(null)
+  const proposal = target.source === 'parse-log' ? target.proposal : undefined
+  const [searchResult, setSearchResult] = useState<ImdbCandidateSearch | null>(proposal
+    ? { status: 'found', candidates: [proposal.candidate], totalResults: 1, errorCode: null } : null)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [applyError, setApplyError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -134,7 +136,8 @@ export function ImdbCandidatePicker({
         await applyCatalogTitleImdbCandidate(target.id, candidate.imdbId)
         await onApplied()
       } else {
-        await applyParseLogImdbCandidate(target.id, candidate.imdbId)
+        if (target.proposal) await applyParseLogImdbCandidate(target.id, candidate.imdbId, undefined, target.proposal.operationId)
+        else await applyParseLogImdbCandidate(target.id, candidate.imdbId)
         await onApplied()
       }
     } catch (requestError) {
@@ -162,7 +165,8 @@ export function ImdbCandidatePicker({
             <strong>RAW TORRENT TEXT</strong>
             <p>{target.rawTitle}</p>
           </div>}
-          <div aria-label="IMDb match method" className="imdb-match-tabs" role="tablist">
+          {proposal && <div className="imdb-match-raw"><strong>OFFLINE FIXTURE PROPOSAL</strong><p>Query: {proposal.query}</p><p>{proposal.reason}</p></div>}
+          {!proposal && <><div aria-label="IMDb match method" className="imdb-match-tabs" role="tablist">
             <button aria-selected={mode === 'title'} className={mode === 'title' ? 'is-active' : ''} disabled={loading} onClick={() => changeMode('title')} role="tab" type="button">Search by title</button>
             <button aria-selected={mode === 'imdb-id'} className={mode === 'imdb-id' ? 'is-active' : ''} disabled={loading} onClick={() => changeMode('imdb-id')} role="tab" type="button">IMDb ID</button>
           </div>
@@ -182,7 +186,7 @@ export function ImdbCandidatePicker({
               </label>
               <button className="button" disabled={loading} type="submit">Load IMDb info</button>
             </form>
-          )}
+          )}</>}
           {target.source === 'manual' && target.list === 'personal-ratings' && <label className="field imdb-manual-rating" htmlFor="imdb-manual-rating">
             <span>Your rating (1-10)</span>
             <input id="imdb-manual-rating" max="10" min="1" onChange={(event) => setRatingQuery(event.target.value)} step="1" type="number" value={ratingQuery} />
@@ -206,7 +210,7 @@ export function ImdbCandidatePicker({
                   <li key={candidate.imdbId ?? `${candidate.title}-${candidate.year}`}>
                     <div className="imdb-candidate-copy">
                       <strong>{candidate.title}</strong>
-                      <span>{candidate.year ?? 'Year unknown'} | {formatWords(candidate.sourceType)}</span>
+                      <span>{candidate.year ?? 'Year unknown'} | {formatWords(candidate.sourceType)} | {candidate.imdbId}</span>
                     </div>
                     <div className="imdb-candidate-actions">
                       {candidate.imdbId && <a href={`https://www.imdb.com/title/${candidate.imdbId}/`} rel="noopener noreferrer" target="_blank">IMDb</a>}

@@ -25,7 +25,7 @@ public sealed class CatalogOperationsApiTests
         {
             SourceId = source.Id, SourceItemKey = key, RawTitle = "Example / Other (2001)", FeedName = "Movies",
             IgnoreReason = reason, ParsedSuccessfully = true, RetryState = "terminal", ProcessedAt = now, OmdbStatus = "confirmed_not_found",
-            TorrentUrl = "https://rutracker.org/forum/viewtopic.php?t=123", EventKind = "ingestion"
+            TorrentUrl = $"https://example.test/torrent/{key}", EventKind = "ingestion"
         };
         var eligible = Failure("eligible", "metadata_not_found");
         var eligibleAmbiguous = Failure("eligible-ambiguous", "ambiguous_title_match");
@@ -33,12 +33,14 @@ public sealed class CatalogOperationsApiTests
         var superseded = Failure("superseded", "ambiguous_title_match");
         var resolved = Failure("resolved", "movie_release_year_mismatch");
         var linked = Failure("linked", "metadata_not_found");
+        var linkedByUrl = Failure("linked-by-url", "metadata_not_found");
+        linkedByUrl.TorrentUrl = "https://rutracker.org/forum/viewtopic.php?t=123";
         var excluded = Failure("excluded", "excluded_country");
         var feed = Failure("feed", "metadata_not_found");
         feed.EventKind = "feed";
         var badUrl = Failure("bad-url", "metadata_not_found");
         badUrl.TorrentUrl = "https://user:secret@example.com/";
-        db.ParseLogs.AddRange(eligible, eligibleAmbiguous, eligibleYear, superseded, resolved, linked, excluded, feed, badUrl);
+        db.ParseLogs.AddRange(eligible, eligibleAmbiguous, eligibleYear, superseded, resolved, linked, linkedByUrl, excluded, feed, badUrl);
         await db.SaveChangesAsync();
         db.ParseLogs.Add(new ParseLog { SourceId = source.Id, SourceItemKey = "superseded", RawTitle = "Example", FeedName = "Movies", OmdbStatus = "found", RetryState = "resolved", ProcessedAt = now });
         db.RssItemStates.Add(new RssItemProcessingState { SourceId = source.Id, SourceItemKey = "resolved", Fingerprint = "fingerprint", Disposition = "resolved", UpdatedAt = now });
@@ -58,6 +60,7 @@ public sealed class CatalogOperationsApiTests
         Assert.Null(await selector.GetAsync(superseded.Id));
         Assert.Null(await selector.GetAsync(resolved.Id));
         Assert.Null(await selector.GetAsync(linked.Id));
+        Assert.Null(await selector.GetAsync(linkedByUrl.Id));
         Assert.Null(await selector.GetAsync(excluded.Id));
         Assert.Null(await selector.GetAsync(feed.Id));
         Assert.Null(await selector.GetAsync(badUrl.Id));

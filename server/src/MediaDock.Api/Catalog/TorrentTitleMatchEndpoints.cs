@@ -19,7 +19,8 @@ public sealed record LookupImdbCandidateRequest(
     [Required, StringLength(32, MinimumLength = 9)] string ImdbId);
 
 public sealed record ApplyImdbCandidateRequest(
-    [Required, StringLength(32, MinimumLength = 9)] string ImdbId);
+    [Required, StringLength(32, MinimumLength = 9)] string ImdbId,
+    Guid? RecoveryOperationId = null);
 
 public sealed record AppliedImdbCandidateResponse(long TorrentTitleId, string ImdbId);
 
@@ -106,7 +107,7 @@ internal static class TorrentTitleMatchEndpoints
             ITorrentTitleMatchApiService service,
             CancellationToken cancellationToken) =>
         {
-            return TypedResults.Ok(await service.ApplyParseLogMatchAsync(id, request.ImdbId, cancellationToken));
+            return TypedResults.Ok(await service.ApplyParseLogMatchAsync(id, request.ImdbId, cancellationToken, request.RecoveryOperationId));
         })
             .WithName("ApplyParseLogImdbCandidate")
             .WithSummary("Apply a confirmed IMDb candidate to a parse-log torrent.")

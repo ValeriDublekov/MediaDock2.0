@@ -10,6 +10,14 @@ internal static class OperationalHistoryEndpoints
 {
     public static WebApplication MapOperationalHistoryEndpoints(this WebApplication app)
     {
+        app.MapGet("/api/parse-logs/{id:long}/recovery", async (long id, BackgroundJobs.RecoveryPilotService service, CancellationToken token) =>
+            Results.Ok(await service.GetAsync(id, token)))
+            .RequireAuthorization(AccessPolicies.Administrator);
+
+        app.MapPost("/api/parse-logs/{id:long}/recovery", async (long id, BackgroundJobs.RecoveryPilotService service, CancellationToken token) =>
+            Results.Ok(await service.EnqueueAsync(id, token)))
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/api/parse-logs", async Task<Ok<PageResponse<ParseLogResponse>>> (
             [AsParameters] ParseLogQuery query,
             IOperationalHistoryApiService service,

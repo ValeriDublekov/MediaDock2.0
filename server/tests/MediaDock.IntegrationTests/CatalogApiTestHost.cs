@@ -39,7 +39,8 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
         string database,
         IReadOnlyDictionary<string, string?>? buildMetadata = null,
         IOmdbClientFactory? omdbClientFactory = null,
-        IRssFeedTransport? rssFeedTransport = null)
+        IRssFeedTransport? rssFeedTransport = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var postgres = PostgreSqlTestContainerBuilder.Create(database).Build();
         MediaDockDbContext? db = null;
@@ -53,7 +54,7 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
             db = new MediaDockDbContext(dbOptions);
             await db.Database.MigrateAsync();
 
-            factory = new ApiFactory(postgres.GetConnectionString(), buildMetadata, omdbClientFactory, rssFeedTransport);
+            factory = new ApiFactory(postgres.GetConnectionString(), buildMetadata, omdbClientFactory, rssFeedTransport, configureServices);
             var client = factory.CreateClient();
             return new CatalogApiTestHost(postgres, db, factory, client);
         }
@@ -82,7 +83,8 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
         string connectionString,
         IReadOnlyDictionary<string, string?>? buildMetadata,
         IOmdbClientFactory? omdbClientFactory,
-        IRssFeedTransport? rssFeedTransport) : WebApplicationFactory<Program>
+        IRssFeedTransport? rssFeedTransport,
+        Action<IServiceCollection>? configureServices) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -103,7 +105,7 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
                 configuration.AddInMemoryCollection(values);
             });
 
-            if (omdbClientFactory is not null || rssFeedTransport is not null)
+            if (omdbClientFactory is not null || rssFeedTransport is not null || configureServices is not null)
             {
                 builder.ConfigureTestServices(services =>
                 {
@@ -118,6 +120,7 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
                         services.RemoveAll<IRssFeedTransport>();
                         services.AddSingleton<IRssFeedTransport>(rssFeedTransport);
                     }
+                    configureServices?.Invoke(services);
                 });
             }
         }

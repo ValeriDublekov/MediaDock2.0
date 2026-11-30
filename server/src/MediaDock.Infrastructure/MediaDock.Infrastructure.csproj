@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MediaDock.Application\MediaDock.Application.csproj" />
+    <InternalsVisibleTo Include="MediaDock.IntegrationTests" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -12,7 +12,9 @@ namespace MediaDock.Api.BackgroundJobs;
 internal sealed class BackgroundJobDispatcher(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<BackgroundJobDispatcher> logger) : BackgroundService
+    ILogger<BackgroundJobDispatcher> logger,
+    IConfiguration configuration,
+    IHostEnvironment environment) : BackgroundService
 {
     private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(2), timeProvider);
     private bool _recoveredInterruptedJobs;
@@ -71,7 +73,10 @@ internal sealed class BackgroundJobDispatcher(
                 _recoveredInterruptedJobs = true;
             }
 
-            await services.GetRequiredService<BackgroundJobScheduler>().EnqueueDueSlotAsync(stoppingToken);
+            if (!(environment.IsDevelopment() && configuration.GetValue<bool>("RecoveryPilot:FixtureEnabled")))
+            {
+                await services.GetRequiredService<BackgroundJobScheduler>().EnqueueDueSlotAsync(stoppingToken);
+            }
             var job = await ClaimNextAsync(dbContext, timeProvider.GetUtcNow(), stoppingToken);
             if (job is not null)
             {

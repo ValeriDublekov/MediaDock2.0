@@ -40,6 +40,7 @@ import type {
   PageResponse,
   ParseLog,
   ParseLogQuery,
+  RecoveryPilot,
   ProviderSettings,
   ProviderSettingsInput,
   Recommendation,
@@ -522,6 +523,14 @@ export function getParseLogs(query: ParseLogQuery, fetcher?: typeof fetch) {
   return requestJson<PageResponse<ParseLog>>(withQuery('/parse-logs', query), {}, fetcher)
 }
 
+export function getParseLogRecovery(id: number, fetcher?: typeof fetch) {
+  return requestJson<RecoveryPilot>(`/parse-logs/${id}/recovery`, {}, fetcher)
+}
+
+export function startParseLogRecovery(id: number, fetcher?: typeof fetch) {
+  return requestJson<RecoveryPilot>(`/parse-logs/${id}/recovery`, { method: 'POST' }, fetcher)
+}
+
 export function searchParseLogImdbCandidates(id: number, title: string, page = 1, fetcher?: typeof fetch) {
   return requestJson<ImdbCandidateSearch>(withQuery(`/parse-logs/${id}/imdb-candidates`, { page }), {
     method: 'POST',
@@ -536,10 +545,10 @@ export function lookupParseLogImdbCandidate(id: number, imdbId: string, fetcher?
   }, fetcher)
 }
 
-export function applyParseLogImdbCandidate(id: number, imdbId: string, fetcher?: typeof fetch) {
+export function applyParseLogImdbCandidate(id: number, imdbId: string, fetcher?: typeof fetch, recoveryOperationId?: string) {
   return requestJson<AppliedImdbCandidate>(`/parse-logs/${id}/imdb-match`, {
     method: 'POST',
-    body: JSON.stringify({ imdbId }),
+    body: JSON.stringify({ imdbId, ...(recoveryOperationId ? { recoveryOperationId } : {}) }),
   }, fetcher)
 }
 

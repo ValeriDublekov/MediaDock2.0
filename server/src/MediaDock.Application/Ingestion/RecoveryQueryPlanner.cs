@@ -9,6 +9,13 @@ public static class RecoveryQueryPlanner
 {
     public const int MaximumNovelQueries = 3;
 
+    public static bool IsSafeProviderTitle(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 160 &&
+        !value.Any(char.IsControl) && !value.Contains('@') &&
+        !value.Contains("://", StringComparison.OrdinalIgnoreCase) &&
+        !value.Contains("www.", StringComparison.OrdinalIgnoreCase) &&
+        !value.Contains("passkey", StringComparison.OrdinalIgnoreCase) &&
+        !value.Contains("tracker", StringComparison.OrdinalIgnoreCase);
+
     public static IReadOnlyList<RecoveryTitleQuery> PlanExplicitAliases(
         string? rawTitle,
         string? feedType,

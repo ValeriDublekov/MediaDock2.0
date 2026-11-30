@@ -35,6 +35,13 @@ public sealed class PostgresRecoveryCandidateSelector(MediaDockDbContext dbConte
             return null;
         }
 
+        var normalizedUrl = TorrentUrlIdentity.Normalize(log.TorrentUrl!);
+        if (await dbContext.TorrentReleases.AsNoTracking().AnyAsync(
+            release => release.TorrentUrl == normalizedUrl, cancellationToken))
+        {
+            return null;
+        }
+
         return new RecoveryCandidate(log.Id, log.SourceId!.Value, log.SourceItemKey, log.TorrentUrl!, log.RawTitle,
             log.FeedType, log.IgnoreReason!, log.ParsedYear, log.LookupTitles);
     }

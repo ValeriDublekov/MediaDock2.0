@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { deleteOldOperationalHistory, getParseLogs, getScanRuns } from '../../api/client'
-import type { PageResponse, ParseLog, ScanRun } from '../../api/types'
+import { deleteOldOperationalHistory, getParseLogRecovery, getParseLogs, getScanRuns, startParseLogRecovery } from '../../api/client'
+import type { PageResponse, ParseLog, RecoveryPilot, ScanRun } from '../../api/types'
 import { EmptyState, ErrorState, LoadingState } from '../../components/Feedback'
 import { Pagination } from '../../components/Pagination'
 import { ImdbCandidatePicker, type ImdbCandidateTarget } from '../../components/ImdbCandidatePicker'
@@ -138,6 +138,12 @@ export function HistoryView({ scanRunId = null, onClearScanRun, showCleanupContr
           {tab === 'scans' && <ScanRunTable items={scanResult?.items ?? []} />}
           {tab === 'parses' && <ParseLogTable
             items={parseResult?.items ?? []}
+            onProposal={(entry, recovery) => {
+              if (!recovery.candidate || !recovery.operationId) return
+              setImdbMatchTarget({ source: 'parse-log', id: entry.id, title: entry.parsedTitle ?? entry.rawTitle,
+                rawTitle: entry.rawTitle, proposal: { candidate: recovery.candidate, operationId: recovery.operationId,
+                  query: recovery.query ?? '', reason: `${formatWords(entry.ignoreReason ?? 'unknown failure')}. ${recovery.reason ?? ''}` } })
+            }}
             onRetry={(entry) => setImdbMatchTarget({
               source: 'parse-log',
               id: entry.id,
@@ -179,7 +185,7 @@ function ScanRunTable({ items }: { items: ScanRun[] }) {
   )
 }
 
-function ParseLogTable({ items, onRetry }: { items: ParseLog[]; onRetry: (entry: ParseLog) => void }) {
+function ParseLogTable({ items, onRetry, onProposal }: { items: ParseLog[]; onRetry: (entry: ParseLog) => void; onProposal: (entry: ParseLog, recovery: RecoveryPilot) => void }) {
   const [expandedEntries, setExpandedEntries] = useState<Set<number>>(() => new Set())
 
   function toggleDetails(entryId: number) {
@@ -239,7 +245,9 @@ function ParseLogTable({ items, onRetry }: { items: ParseLog[]; onRetry: (entry:
               className="button button-secondary"
               onClick={() => onRetry(entry)}
               type="button"
-            >Retry match</button>}</td>
+            >Retry match</button>}
+              {entry.canRetryMatch && entry.retryState === 'terminal' && ['metadata_not_found', 'ambiguous_title_match', 'movie_release_year_mismatch'].includes(entry.ignoreReason ?? '') &&
+                <RecoveryAction entry={entry} onProposal={onProposal} />}</td>
           </tr>
         ))}</tbody>
       </table>
@@ -261,4 +269,35 @@ function getParseLogDiagnosis(entry: Pick<ParseLog, 'parsedSuccessfully' | 'omdb
   if (entry.omdbStatus === 'found') return entry.ignored ? 'OMDb match rejected' : 'Resolved'
   if (entry.omdbStatus === 'not_requested') return 'Lookup not attempted'
   return 'OMDb request failed'
+}
+
+function RecoveryAction({ entry, onProposal }: { entry: ParseLog; onProposal: (entry: ParseLog, recovery: RecoveryPilot) => void }) {
+  const [recovery, setRecovery] = useState<RecoveryPilot | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    let active = true
+    getParseLogRecovery(entry.id).then((result) => { if (active) setRecovery(result) })
+      .catch((failure: unknown) => { if (active) setError(failure instanceof Error ? failure.message : 'Recovery unavailable.') })
+    return () => { active = false }
+  }, [entry.id, refresh])
+  useEffect(() => {
+    if (recovery?.status !== 'queued' && recovery?.status !== 'running') return
+    const timer = window.setTimeout(() => setRefresh((value) => value + 1), 2000)
+    return () => window.clearTimeout(timer)
+  }, [recovery])
+  async function start() {
+    setStarting(true)
+    setError(null)
+    try { setRecovery(await startParseLogRecovery(entry.id)) }
+    catch (failure: unknown) { setError(failure instanceof Error ? failure.message : 'Could not start recovery.') }
+    finally { setStarting(false) }
+  }
+  return <div className="recovery-action">
+    {recovery?.status === 'eligible' && <button className="button button-secondary" disabled={starting} onClick={() => void start()} type="button">{starting ? 'Queuing' : 'AI fix'}</button>}
+    {recovery?.status === 'proposal' && <button className="button button-secondary" onClick={() => onProposal(entry, recovery)} type="button">Review proposal</button>}
+    {recovery && recovery.status !== 'eligible' && <span className="subtle-line">{formatWords(recovery.status)}{recovery.reason ? `: ${recovery.reason}` : ''}</span>}
+    {error && <span className="subtle-line" role="alert">{error}</span>}
+  </div>
 }

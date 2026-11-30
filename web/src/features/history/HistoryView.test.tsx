@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyParseLogImdbCandidate, deleteOldOperationalHistory, getParseLogs, getScanRuns, searchParseLogImdbCandidates } from '../../api/client'
+import { applyParseLogImdbCandidate, deleteOldOperationalHistory, getParseLogRecovery, getParseLogs, getScanRuns, searchParseLogImdbCandidates, startParseLogRecovery } from '../../api/client'
 import type { ImdbCandidateSearch, PageResponse, ParseLog, ScanRun } from '../../api/types'
 import { HistoryView } from './HistoryView'
 
 vi.mock('../../api/client', () => ({
   getParseLogs: vi.fn(),
+  getParseLogRecovery: vi.fn(),
+  startParseLogRecovery: vi.fn(),
   getScanRuns: vi.fn(),
   deleteOldOperationalHistory: vi.fn(),
   searchParseLogImdbCandidates: vi.fn(),
@@ -55,6 +57,27 @@ describe('HistoryView parse diagnosis', () => {
   afterEach(() => {
     cleanup()
     vi.resetAllMocks()
+  })
+
+  it('reviews a fixture proposal before explicitly applying it', async () => {
+    const entry = createLog({ id: 44, rawTitle: 'First Name / Second Name [2001]', parsedTitle: 'First Name',
+      retryState: 'terminal', ignoreReason: 'metadata_not_found', ignored: true, canRetryMatch: true })
+    const eligible = { status: 'eligible' as const, reason: null, operationId: null, jobId: null, query: null, candidate: null }
+    const proposal = { status: 'proposal' as const, reason: 'Offline fixture result; identity is uncertain and requires review.',
+      operationId: '00000000-0000-0000-0000-000000000001', jobId: 7, query: 'Hidden Garden',
+      candidate: { title: 'Hidden Garden', year: 2001, imdbId: 'tt1234567', sourceType: 'movie' as const } }
+    vi.mocked(getParseLogs).mockResolvedValue(createPage([entry]))
+    vi.mocked(getParseLogRecovery).mockResolvedValue(eligible)
+    vi.mocked(startParseLogRecovery).mockResolvedValue(proposal)
+    vi.mocked(applyParseLogImdbCandidate).mockResolvedValue({ torrentTitleId: 17, imdbId: 'tt1234567' })
+    render(<HistoryView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'AI fix' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review proposal' }))
+    expect(screen.getByText('Query: Hidden Garden')).toBeTruthy()
+    expect(screen.getByText('Hidden Garden')).toBeTruthy()
+    expect(applyParseLogImdbCandidate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Use match' }))
+    await waitFor(() => expect(applyParseLogImdbCandidate).toHaveBeenCalledWith(44, 'tt1234567', undefined, proposal.operationId))
   })
 
   it('separates parse failures from OMDb misses and shows every lookup name', async () => {

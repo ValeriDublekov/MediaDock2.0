@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using MediaDock.Api.Middleware;
+using MediaDock.Api.BackgroundJobs;
 using MediaDock.Application.Ingestion;
 using MediaDock.Application.Metadata;
 using MediaDock.Application.Parsing;
@@ -56,7 +57,8 @@ internal interface ITorrentTitleMatchApiService
     Task<AppliedImdbCandidateResponse> ApplyParseLogMatchAsync(
         long parseLogId,
         string imdbId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Guid? recoveryOperationId = null);
 }
 
 internal sealed class TorrentTitleMatchApiService(
@@ -64,7 +66,8 @@ internal sealed class TorrentTitleMatchApiService(
     IOmdbClientFactory omdbClientFactory,
     IMetadataCacheStore metadataCache,
     IRssIngestionRepository ingestionRepository,
-    TimeProvider timeProvider) : ITorrentTitleMatchApiService
+    TimeProvider timeProvider,
+    RecoveryPilotService recoveryPilot) : ITorrentTitleMatchApiService
 {
     public async Task<ImdbCandidateSearchResponse> SearchCatalogTitleAsync(
         long titleId,
@@ -219,7 +222,8 @@ internal sealed class TorrentTitleMatchApiService(
     public async Task<AppliedImdbCandidateResponse> ApplyParseLogMatchAsync(
         long parseLogId,
         string imdbId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? recoveryOperationId = null)
     {
         var log = await dbContext.ParseLogs
             .SingleOrDefaultAsync(value => value.Id == parseLogId, cancellationToken)
@@ -279,7 +283,9 @@ internal sealed class TorrentTitleMatchApiService(
         }
 
         var normalizedImdbId = NormalizeImdbId(imdbId);
-        var metadata = await ResolveMetadataAsync(normalizedImdbId, cancellationToken);
+        var metadata = recoveryOperationId is { } operationId
+            ? await recoveryPilot.GetConfirmedMetadataAsync(parseLogId, operationId, normalizedImdbId, cancellationToken)
+            : await ResolveMetadataAsync(normalizedImdbId, cancellationToken);
         ValidateSourceType(sourceType, metadata.SourceType);
         if (string.IsNullOrWhiteSpace(parsed.Title))
         {
