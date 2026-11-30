@@ -421,6 +421,52 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.FavoriteAvailabilityNotification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ImdbId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("imdb_id");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<long>("TorrentReleaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("torrent_release_id");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_favorite_availability_notifications");
+
+                    b.HasIndex("ImdbId");
+
+                    b.HasIndex("TorrentReleaseId");
+
+                    b.HasIndex("SentAt", "CreatedAt");
+
+                    b.HasIndex("UserId", "TorrentReleaseId")
+                        .IsUnique();
+
+                    b.ToTable("favorite_availability_notifications", (string)null);
+                });
+
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.GeminiQuotaReservationEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -2336,6 +2382,33 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_external_identities_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.FavoriteAvailabilityNotification", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.ImdbTitle", "ImdbTitle")
+                        .WithMany()
+                        .HasForeignKey("ImdbId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.TorrentRelease", "TorrentRelease")
+                        .WithMany()
+                        .HasForeignKey("TorrentReleaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ImdbTitle");
+
+                    b.Navigation("TorrentRelease");
 
                     b.Navigation("User");
                 });

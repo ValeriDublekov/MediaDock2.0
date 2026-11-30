@@ -277,6 +277,24 @@ public sealed class PostgresRssIngestionRepository(MediaDockDbContext dbContext)
             itemState.ExpiresAt = null;
 
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (releaseCreated && canonicalImdbId is not null && metadata.MediaType == "movie")
+            {
+                var userIds = await dbContext.ImdbFavoriteMovies
+                    .Where(favorite => favorite.ImdbId == canonicalImdbId && favorite.ToDownload
+                        && favorite.User.Status == "active")
+                    .Select(favorite => favorite.UserId)
+                    .ToListAsync(cancellationToken);
+                dbContext.FavoriteAvailabilityNotifications.AddRange(userIds.Select(userId =>
+                    new FavoriteAvailabilityNotification
+                    {
+                        UserId = userId,
+                        TorrentReleaseId = release.Id,
+                        ImdbId = canonicalImdbId,
+                        CreatedAt = observedAt
+                    }));
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
             return new IngestionUpsertResult(movieCreated, releaseCreated);
         }

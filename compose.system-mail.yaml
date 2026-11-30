@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      FavoriteNotifications__Enabled: "true"
+      FavoriteNotifications__SmtpHost: ${SYSTEM_MAIL_GATEWAY:?Set SYSTEM_MAIL_GATEWAY to the system-mail Docker network gateway}
+      FavoriteNotifications__From: ${SYSTEM_MAIL_FROM:?Set SYSTEM_MAIL_FROM to the configured Gmail sender}
+    networks:
+      - default
+      - system-mail
+
+networks:
+  system-mail:
+    external: true

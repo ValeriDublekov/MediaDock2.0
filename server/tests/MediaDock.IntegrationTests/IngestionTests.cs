@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaDock.IntegrationTests;
 
@@ -525,6 +526,82 @@ public sealed class IngestionTests
     #region Repository upserts
 
     [Fact]
+    public async Task NewMovieReleasesQueueNotificationsOnlyForActiveDownloadFavorites()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_favorite_notification_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var now = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
+        var source = new Source { StableKey = "notification-source", Name = "Movies", FeedType = "movie", Url = SuccessfulFeedUrl };
+        var active = new User { NormalizedEmail = "active@example.com", GivenName = "Active", FamilyName = "User", Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
+        var watching = new User { NormalizedEmail = "watch@example.com", GivenName = "Watch", FamilyName = "User", Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
+        var inactive = new User { NormalizedEmail = "inactive@example.com", GivenName = "Inactive", FamilyName = "User", Status = "deactivated", Role = "user", CreatedAt = now, UpdatedAt = now };
+        db.Sources.Add(source);
+        db.Users.AddRange(active, watching, inactive);
+        db.ImdbTitles.Add(new ImdbTitle { ImdbId = "tt22222222", TitleText = "Shared Film", MediaType = "movie", UpdatedAt = now });
+        await db.SaveChangesAsync();
+        db.ImdbFavoriteMovies.AddRange(
+            new ImdbFavoriteMovie { UserId = active.Id, ImdbId = "tt22222222", ToDownload = true, AddedFromManual = true, CreatedAt = now, UpdatedAt = now },
+            new ImdbFavoriteMovie { UserId = watching.Id, ImdbId = "tt22222222", ToWatch = true, AddedFromManual = true, CreatedAt = now, UpdatedAt = now },
+            new ImdbFavoriteMovie { UserId = inactive.Id, ImdbId = "tt22222222", ToDownload = true, AddedFromManual = true, CreatedAt = now, UpdatedAt = now });
+        await db.SaveChangesAsync();
+
+        var sourceInfo = new IngestionSource(source.Id, "Movies", "movie", source.Url);
+        var feedItem = new IngestionFeedItem("Shared Film (2020)", "first", "https://feed.example/topic/first", now);
+        var repository = new PostgresRssIngestionRepository(db);
+        var key = SourceItemIdentity.From(feedItem.FeedEntryId, feedItem.TorrentUrl);
+        var parsed = RutrackerTitleParser.Parse(feedItem.Title, "movie");
+        var metadata = CreateMetadata("Shared Film", 2020, "tt22222222");
+        await repository.UpsertCatalogItemAsync(sourceInfo, feedItem, key, "first", parsed, metadata, now);
+        await repository.UpsertCatalogItemAsync(sourceInfo, feedItem, key, "updated", parsed, metadata, now.AddMinutes(1));
+
+        var notification = Assert.Single(await db.FavoriteAvailabilityNotifications.ToListAsync());
+        Assert.Equal(active.Id, notification.UserId);
+        Assert.Equal("tt22222222", notification.ImdbId);
+        Assert.Null(notification.SentAt);
+
+        var watchingFavorite = await db.ImdbFavoriteMovies.SingleAsync(value => value.UserId == watching.Id);
+        watchingFavorite.ToDownload = true;
+        await db.SaveChangesAsync();
+        var secondItem = feedItem with { FeedEntryId = "second", TorrentUrl = "https://feed.example/topic/second" };
+        await repository.UpsertCatalogItemAsync(sourceInfo, secondItem,
+            SourceItemIdentity.From(secondItem.FeedEntryId, secondItem.TorrentUrl), "second", parsed, metadata, now);
+        var sender = new RecordingFavoriteNotificationSender { FailRecipient = "active@example.com" };
+        var delivery = new FavoriteNotificationDelivery(db, sender, TimeProvider.System,
+            NullLogger<FavoriteNotificationDelivery>.Instance);
+        await delivery.SendPendingAsync(CancellationToken.None);
+        var afterFailure = await db.FavoriteAvailabilityNotifications.ToListAsync();
+        Assert.All(afterFailure.Where(value => value.UserId == active.Id), value => Assert.Null(value.SentAt));
+        Assert.NotNull(Assert.Single(afterFailure.Where(value => value.UserId == watching.Id)).SentAt);
+        Assert.Equal("watch@example.com", Assert.Single(sender.Messages).Recipient);
+        sender.FailRecipient = null;
+        await delivery.SendPendingAsync(CancellationToken.None);
+        var message = Assert.Single(sender.Messages.Where(value => value.Recipient == "active@example.com"));
+        Assert.Equal("active@example.com", message.Recipient);
+        Assert.Contains("Shared Film", message.Body);
+        Assert.DoesNotContain("feed.example", message.Body);
+        Assert.DoesNotContain("torrent", message.Body, StringComparison.OrdinalIgnoreCase);
+        Assert.All(await db.FavoriteAvailabilityNotifications.ToListAsync(), value => Assert.NotNull(value.SentAt));
+        await delivery.SendPendingAsync(CancellationToken.None);
+        Assert.Equal(2, sender.Messages.Count);
+
+        var thirdItem = feedItem with { FeedEntryId = "third", TorrentUrl = "https://feed.example/topic/third" };
+        await repository.UpsertCatalogItemAsync(sourceInfo, thirdItem,
+            SourceItemIdentity.From(thirdItem.FeedEntryId, thirdItem.TorrentUrl), "third", parsed, metadata, now);
+        var favorite = await db.ImdbFavoriteMovies.SingleAsync(value => value.UserId == active.Id);
+        favorite.ToDownload = false;
+        watchingFavorite = await db.ImdbFavoriteMovies.SingleAsync(value => value.UserId == watching.Id);
+        watchingFavorite.ToDownload = false;
+        await db.SaveChangesAsync();
+        await delivery.SendPendingAsync(CancellationToken.None);
+        Assert.Equal(2, sender.Messages.Count);
+        Assert.Equal(3, await db.FavoriteAvailabilityNotifications.CountAsync());
+    }
+
+    [Fact]
     public async Task UpsertDoesNotMergeSameTitleAndYearWithDifferentImdbIds()
     {
         await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_identity_conflict_test").Build();
@@ -1006,6 +1083,23 @@ public sealed class IngestionTests
     private static MetadataDetails CreateMetadata(string title, int year, string? imdbId) =>
         new(title, year, imdbId, "movie", "movie", "standard", null, null, null, null, [], [],
             null, null, null, null, null, null);
+
+    private sealed class RecordingFavoriteNotificationSender : IFavoriteNotificationSender
+    {
+        public string? FailRecipient { get; set; }
+        public List<(string Recipient, string Body)> Messages { get; } = [];
+
+        public Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
+        {
+            if (recipient == FailRecipient)
+            {
+                throw new InvalidOperationException("SMTP unavailable");
+            }
+
+            Messages.Add((recipient, body));
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class MockProviderHandler : HttpMessageHandler
     {

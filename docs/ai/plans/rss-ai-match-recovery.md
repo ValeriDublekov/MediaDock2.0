@@ -1,6 +1,6 @@
 # RSS AI Match Recovery
 
-Status: manual-review pilot connected to Gemini and bounded OMDb, tested with offline transports, 2026-11-30. Live mode is disabled by default. No production rollout or live provider requests authorized; project quotas and provider eligibility remain unverified. Browser verification remains separate from automated web tests.
+Status: manual-review pilot connected to Gemini and bounded OMDb, tested with offline transports, 2026-11-30. Live mode is disabled by default. The owner has authorized enabling it for personal use at their responsibility; provider eligibility remains unverified. Browser verification remains separate from automated web tests.
 
 ## Current Goal: One-Item Review Pilot
 
@@ -26,7 +26,7 @@ Reuse the current uncommitted offline infrastructure where it supports the end-t
 ## Safety And Provider Gate
 
 - Do not send live Gemini, RSS, or OMDb requests without explicit authorization. Use fixture providers for the pilot and tests; do not silently enable the existing live adapter.
-- Before any live Gemini use, verify the applicable EEA terms, actual project/model quotas, and availability. Keep credentials server-side and never request a key in chat. Respect the free-only constraint; no billing change or paid fallback without approval.
+- Check actual project/model quotas and availability before live Gemini use. Keep credentials server-side and never request a key in chat. Respect the free-only constraint; no billing change or paid fallback without approval.
 - Preserve existing shared OMDb/Gemini budgets and reservation-before-dispatch safeguards. Unknown in-flight outcomes remain charged and must not be replayed automatically; bounded status or manual review is preferable to a duplicate call.
 - Keep normal ingestion and identity policies unchanged. Do not apply a candidate merely because AI selected it, weaken matching, or use `manualMapping: true` as an automatic bypass.
 - Do not restart the API or migrate a restored/production database without explicit permission and a verified target. New migrations have so far only been tested on disposable PostgreSQL.
@@ -34,7 +34,7 @@ Reuse the current uncommitted offline infrastructure where it supports the end-t
 
 ## Live Pilot Runbook
 
-- Before enabling or dispatching, the owner must establish whether the intended use satisfies Google's [terms](https://aistudio.google.com/docs/terms), including the EEA/UK API-client restriction, professional/business-use and age restrictions. The current terms state that making API Clients available to users in the EEA, Switzerland or UK requires Paid Services; a free token price does not override this. No paid fallback or billing change is authorized. Stop if eligibility is not established.
+- The owner has chosen to enable the personal-use pilot at their own responsibility without confirmation of eligibility under Google's [terms](https://aistudio.google.com/docs/terms), including the EEA/UK API-client, professional/business-use and age restrictions. No paid fallback or billing change is authorized.
 - Google's public [model page](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) lists structured outputs and its [pricing](https://aistudio.google.com/docs/pricing) lists free input/output for the free tier. Check the actual project's model access, Free tier/billing status, RPM, input TPM, RPD and any other applicable limits in [AI Studio](https://aistudio.google.com/rate-limit) before use. The application cannot determine billing status or project quotas, and caps do not prevent charges on a paid project. No credential or authenticated quota check was performed here.
 - Through the administrator settings page on a trusted local or HTTPS connection, enter the Gemini key directly and save the actual RPM, input TPM and RPD. Never put the key in chat, source, Compose environment or browser bundle. The key is write-only encrypted in PostgreSQL; protect and back up the separate Data Protection key ring as described in [security](../SECURITY.md#data-protection-keys). Configure the existing OMDb key and daily limit as well.
 - Only after explicit authorization and approved deployment/migrations, configure `RECOVERY_PILOT_GEMINI_MODEL` to the verified stable model and `RECOVERY_PILOT_LIVE_ENABLED=true` for Compose, then recreate the API during an approved maintenance window. Outside Compose, the equivalent keys are `RecoveryPilot:GeminiModel` and `RecoveryPilot:LiveEnabled`. Both are required; fixture and live mode must not be enabled together. Changing settings alone does not dispatch work. To disable new work, set the flag false and recreate the API; already dispatched requests cannot be recalled.

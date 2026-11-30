@@ -47,6 +47,9 @@ public static class ApiServiceCollectionExtensions
 		services.AddScoped<UserAdministrationApiService>();
 				services.AddScoped<IMovieTablesDashboardApiService, MovieTablesDashboardApiService>();
 		services.AddIngestionInfrastructure();
+		services.AddScoped<IFavoriteNotificationSender, PostfixFavoriteNotificationSender>();
+		services.AddScoped<FavoriteNotificationDelivery>();
+		services.AddHostedService<FavoriteNotificationWorker>();
 		services.AddScoped<GoldenGlobeDatasetImporter>();
 		services.AddScoped<ImdbTitleDatasetImporter>();
 		services.AddScoped<ImdbRatingSnapshotParser>();

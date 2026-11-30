@@ -301,6 +301,9 @@ runuser -u mediadock -- git -C "$app_root" merge --ff-only "$target_sha"
 
 api_image="mediadock-next-api:$target_sha"
 compose_args=(--project-name mediadock-next --env-file "$app_dir/.env" --file "$app_dir/compose.yaml")
+if [[ "${SYSTEM_MAIL_ENABLED:-false}" == true ]]; then
+    compose_args+=(--file "$app_dir/compose.system-mail.yaml")
+fi
 resolved_db="$(docker compose "${compose_args[@]}" port db 5432)"
 if [[ ! "$resolved_db" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
     printf 'The PostgreSQL host bind is not loopback-only: %s\n' "$resolved_db" >&2

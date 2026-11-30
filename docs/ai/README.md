@@ -24,6 +24,7 @@ Start here for work in this repository. Use the [local operations runbook](../..
 | Engineering follow-ups | [Technical follow-ups](TECHNICAL_FOLLOW_UPS.md) for pending database-model and source-refactoring decisions, with links to the dated assessments. |
 | Application security code review | [Code review (2026-10-30)](SECURITY_AUDIT_2026-10-26.md) for application/dependency changes, source evidence and regression criteria. |
 | Operations | [Server access](SERVER_ACCESS.md) for the local SSH profile and session workflow; [Security](SECURITY.md) for trust boundaries, authorization, and secrets; [deployment and infrastructure review (2026-10-30)](SECURITY_DEPLOYMENT_REVIEW_2026-10-30.md) for host/release findings; [security hardening plan](plans/internet-exposure-hardening.md) for remediation phases and exit criteria; [Operations](OPERATIONS.md) for migration safeguards; the [local runbook](../../README.md) for setup and maintenance. |
+| System email | [System mail](SYSTEM_MAIL.md) for the host Postfix relay, Docker access, and pending Gmail configuration. |
 
 ## Current Status
 
