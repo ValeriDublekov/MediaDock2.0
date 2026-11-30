@@ -419,6 +419,11 @@ export interface GeminiSettings {
   requestsPerDay: number | null
 }
 
+export interface GeminiDailyUsage {
+  pacificDate: string
+  reservedRequests: number
+}
+
 export interface GeminiSettingsInput extends Omit<GeminiSettings, 'apiKeyConfigured'> {
   apiKey: string | null
   clearApiKey: boolean

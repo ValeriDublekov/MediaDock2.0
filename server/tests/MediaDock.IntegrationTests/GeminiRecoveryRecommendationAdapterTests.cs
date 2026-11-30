@@ -4,6 +4,7 @@ using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MediaDock.IntegrationTests;
 
@@ -129,6 +130,27 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    [Fact]
+    public async Task ThrottlePersistsWhenErrorResponseCannotBeRead()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_throttle_body_test").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var clock = new TestClock(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var handler = new ScriptedHandler();
+        var throttled = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StreamContent(new BrokenStream()) };
+        throttled.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(3));
+        handler.Responses.Enqueue(throttled);
+        using var adapter = new GeminiRecoveryRecommendationAdapter(new PostgresGeminiQuotaLimiter(db), clock, handler, true, "model", "key", new(10, 100000, 100, 20));
+        var groups = new[] { new GeminiRecoveryGroup("g1", ["Original Name"], "movie", 2001, "metadata_not_found", [], 0) };
+        Assert.Equal("provider_quota", (await adapter.RecommendAsync(groups)).Status);
+        Assert.Equal(clock.Now.AddMinutes(3), (await db.GeminiQuotaReservations.AsNoTracking().SingleAsync()).ProviderBlockedUntil);
+        Assert.Equal("provider_quota", (await adapter.RecommendAsync(groups)).Status);
+        Assert.Equal(1, handler.Calls);
+    }
+
     private sealed class BrokenStream : MemoryStream
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
@@ -155,8 +177,9 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
         await using var db = new MediaDockDbContext(options);
         await db.Database.MigrateAsync();
         var handler = new FixtureHandler();
+        var logger = new RecordingLogger();
         using var adapter = new GeminiRecoveryRecommendationAdapter(new PostgresGeminiQuotaLimiter(db),
-            TimeProvider.System, handler, true, "gemini-3.5-flash-lite", "fixture-key", new(10, 100000, 100, 20));
+            TimeProvider.System, handler, true, "gemini-3.5-flash-lite", "fixture-\"key", new(10, 100000, 100, 20), logger);
         var groups = new[] { new GeminiRecoveryGroup("g1", ["Original Name"], "movie", 2001,
             "metadata_not_found", [new("Original Name", 2001)], 0) };
 
@@ -165,6 +188,10 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
         Assert.Equal(new RecoveryTitleQuery("Other Name", 2001), Assert.Single(response.Validation!.Items["g1"].Queries));
         Assert.Equal(1, handler.Calls);
         Assert.Equal(42, (await db.GeminiQuotaReservations.AsNoTracking().SingleAsync()).InputTokens);
+        Assert.Contains(logger.Messages, message => message.Contains("generateContent request") && message.Contains("Original Name"));
+        Assert.Contains(logger.Messages, message => message.Contains("response") && message.Contains("Other Name"));
+        Assert.Contains(logger.Messages, message => message.Contains("response") && message.Contains("[redacted]"));
+        Assert.DoesNotContain(logger.Messages, message => message.Contains("fixture-\\\"key") || message.Contains("fixture-\"key"));
         Assert.Equal("minute_quota", (await adapter.RecommendAsync(groups)).Status);
         Assert.Equal(1, handler.Calls);
         var unsafeGroups = new[] { groups[0] with { Aliases = ["https://example.test/secret"] } };
@@ -178,15 +205,24 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
         {
             Calls++;
             Assert.Equal("generativelanguage.googleapis.com", request.RequestUri!.Host);
-            Assert.False(request.RequestUri.Query.Contains("fixture-key", StringComparison.Ordinal));
-            Assert.Equal("fixture-key", Assert.Single(request.Headers.GetValues("x-goog-api-key")));
+            Assert.False(request.RequestUri.Query.Contains("fixture-", StringComparison.Ordinal));
+            Assert.Equal("fixture-\"key", Assert.Single(request.Headers.GetValues("x-goog-api-key")));
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
             using var document = JsonDocument.Parse(body);
             Assert.Equal("application/json", document.RootElement.GetProperty("generationConfig").GetProperty("responseMimeType").GetString());
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"{\"items\":[{\"id\":\"g1\",\"queries\":[{\"title\":\"Other Name\",\"year\":2001}],\"reason\":\"alias\"}]}"}]}}],"usageMetadata":{"promptTokenCount":42}}""")
+                Content = new StringContent("""{"echo":"fixture-\"key","candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"{\"items\":[{\"id\":\"g1\",\"queries\":[{\"title\":\"Other Name\",\"year\":2001}],\"reason\":\"alias\"}]}"}]}}],"usageMetadata":{"promptTokenCount":42}}""")
             };
         }
+    }
+
+    private sealed class RecordingLogger : ILogger<GeminiRecoveryRecommendationAdapter>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 }

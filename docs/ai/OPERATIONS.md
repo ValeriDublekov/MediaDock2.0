@@ -14,6 +14,21 @@ The source-owned identity cleanup is also destructive: `RemoveLegacyTitleIdentit
 
 For job routes and lifecycle contracts, see [operations and jobs](API_OPERATIONS_AND_JOBS.md); scheduler and persistence behavior is in [architecture](ARCHITECTURE.md) and [data behavior](DATA_BEHAVIOR.md).
 
+## AI Fix Diagnostics
+
+Gemini provider settings show the last 30 Pacific calendar days of locally reserved requests. Reservations are made before sending and survive restarts, so a crash can leave a count without a corresponding request received by Google. Calls made outside MediaDock are not counted. Existing reservations are included; detailed logs exist only for operations run after this version is deployed.
+
+The API container's information-level logs record the recovery operation ID, metadata queries and results, each actual OMDb request and HTTP status, Gemini's model and request body (including instructions and schema), bounded response body, validation, and recovery step results. Match Gemini response lines to the request via its reservation ID. Responses larger than 64 KiB or interrupted while reading are not logged in full. An operation that resolves locally may never call Gemini or OMDb.
+
+After an approved deployment, operators can inspect recent logs on the host from the production checkout:
+
+```sh
+cd /opt/docker/projects/mediadock-next
+docker compose --project-name mediadock-next --project-directory "$PWD" --env-file "$PWD/.env" --file "$PWD/compose.yaml" logs --since 24h api
+```
+
+These are container logs, not a separate audit file or a database record; availability and retention depend on the host logging driver and rotation. They contain title evidence and untrusted provider content, which can include sensitive text despite input filtering. Direct API keys are omitted or redacted, but redaction cannot guarantee removal of all encoded or unexpected secrets. Restrict log access and avoid sharing logs without review. The logs do not expose the model's internal reasoning.
+
 ## IMDb Ratings Refresh
 
 In the administrator awards ingestion panel, choose **Refresh IMDb ratings** to queue a manual run without a file. **View latest IMDb refresh** opens the active or latest completed run, including progress events, result counts, stage durations, and failure details. The API equivalents are the administrator-only POST and latest-job GET documented in [operations and jobs](API_OPERATIONS_AND_JOBS.md). A conflict means another refresh is active; there is no cooldown after it finishes.

@@ -2,6 +2,7 @@ using MediaDock.Application.Ingestion;
 using MediaDock.Application.Metadata;
 using MediaDock.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
 namespace MediaDock.Infrastructure.Ingestion;
@@ -25,14 +26,21 @@ public sealed class PostgresRecoveryDeterministicExecutor(
 
     public static PostgresRecoveryDeterministicExecutor CreateWithOmdb(
         MediaDockDbContext dbContext, TimeProvider timeProvider, IOmdbClientFactory factory,
-        IMetadataCacheStore cache, IImdbTitleLookup imdbLookup, string apiKey, int dailyRequestLimit, Guid operationId)
+        IMetadataCacheStore cache, IImdbTitleLookup imdbLookup, string apiKey, int dailyRequestLimit, Guid operationId,
+        ILogger? logger = null)
     {
         var client = factory.CreateRecovery(apiKey, dailyRequestLimit, operationId);
         var resolver = new MetadataResolver(client, cache, imdbLookup);
         return new PostgresRecoveryDeterministicExecutor(dbContext, timeProvider,
-            (query, sourceType, cancellationToken) => resolver.ResolveAsync(query.Title, query.Year, sourceType,
-                timeProvider.GetUtcNow(), cancellationToken, OmdbRequestPurpose.RssMatchRecovery,
-                allowImdbTitleLookup: true)) { budgetOperationId = operationId };
+            async (query, sourceType, cancellationToken) =>
+            {
+                logger?.LogInformation("AI fix {OperationId}: metadata lookup title {Title}, year {Year}, type {Type}", operationId, query.Title.Replace(apiKey, "[redacted]", StringComparison.Ordinal), query.Year, sourceType);
+                var result = await resolver.ResolveAsync(query.Title, query.Year, sourceType,
+                    timeProvider.GetUtcNow(), cancellationToken, OmdbRequestPurpose.RssMatchRecovery, allowImdbTitleLookup: true);
+                logger?.LogInformation("AI fix {OperationId}: metadata lookup status {Status}, error {Error}, cache hit {CacheHit}, IMDb catalog hit {CatalogHit}, OMDb HTTP attempts {Attempts}, result {Metadata}",
+                    operationId, result.Status, result.ErrorCode, result.CacheHit, result.IsImdbTitleCatalogHit, result.HttpAttempts, JsonSerializer.Serialize(result.Metadata).Replace(apiKey, "[redacted]", StringComparison.Ordinal));
+                return result;
+            }) { budgetOperationId = operationId };
     }
 
     public async Task<RecoveryExecutionResult> RunOneAsync(Guid operationId, CancellationToken cancellationToken = default)

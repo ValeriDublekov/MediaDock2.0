@@ -40,6 +40,8 @@ internal interface ISourceSettingsApiService
 
     Task<GeminiSettingsResponse> UpdateGeminiSettingsAsync(UpdateGeminiSettingsRequest request, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<GeminiDailyUsageResponse>> GetGeminiDailyUsageAsync(CancellationToken cancellationToken);
+
     Task<IReadOnlyList<OmdbDailyUsageResponse>> GetOmdbDailyUsageAsync(CancellationToken cancellationToken);
 
     Task<OmdbDiagnosticResponse> TestOmdbApiAsync(CancellationToken cancellationToken);
@@ -261,6 +263,22 @@ internal sealed class SourceSettingsApiService(
         settings?.GeminiRequestsPerMinute,
         settings?.GeminiInputTokensPerMinute,
         settings?.GeminiRequestsPerDay);
+
+    public async Task<IReadOnlyList<GeminiDailyUsageResponse>> GetGeminiDailyUsageAsync(CancellationToken cancellationToken)
+    {
+        var pacific = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, pacific).DateTime);
+        var firstDay = today.AddDays(-29);
+        var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(firstDay.ToDateTime(TimeOnly.MinValue), pacific));
+        var end = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(today.AddDays(1).ToDateTime(TimeOnly.MinValue), pacific));
+        var reservations = await dbContext.GeminiQuotaReservations.AsNoTracking()
+            .Where(item => item.ReservedAt >= start && item.ReservedAt < end)
+            .Select(item => item.ReservedAt).ToArrayAsync(cancellationToken);
+        var counts = reservations.GroupBy(value => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(value, pacific).DateTime))
+            .ToDictionary(group => group.Key, group => group.Count());
+        return Enumerable.Range(0, 30).Select(offset => today.AddDays(-offset))
+            .Select(day => new GeminiDailyUsageResponse(day, counts.GetValueOrDefault(day))).ToArray();
+    }
 
     public async Task<IReadOnlyList<OmdbDailyUsageResponse>> GetOmdbDailyUsageAsync(
         CancellationToken cancellationToken)

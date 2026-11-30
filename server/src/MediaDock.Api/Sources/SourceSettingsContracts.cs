@@ -59,6 +59,9 @@ public sealed record GeminiSettingsResponse(
     int? InputTokensPerMinute,
     int? RequestsPerDay);
 
+/// <summary>One Pacific calendar day's locally reserved Gemini requests.</summary>
+public sealed record GeminiDailyUsageResponse(DateOnly PacificDate, int ReservedRequests);
+
 /// <summary>Gemini quotas and a write-only API key.</summary>
 public sealed record UpdateGeminiSettingsRequest
 {

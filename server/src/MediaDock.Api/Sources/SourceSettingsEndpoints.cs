@@ -121,6 +121,13 @@ internal static class SourceSettingsEndpoints
             .RequireAuthorization(AccessPolicies.Administrator)
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
+        app.MapGet("/api/settings/providers/gemini/usage", async Task<Ok<IReadOnlyList<GeminiDailyUsageResponse>>> (
+            ISourceSettingsApiService service, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.GetGeminiDailyUsageAsync(cancellationToken)))
+            .WithName("GetGeminiDailyUsage")
+            .WithSummary("Get the last 30 Pacific days of locally reserved Gemini requests.")
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/api/settings/providers/omdb", async Task<Ok<ProviderSettingsResponse>> (
             ISourceSettingsApiService service,
             CancellationToken cancellationToken) =>

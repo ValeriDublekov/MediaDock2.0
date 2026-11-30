@@ -16,6 +16,30 @@ namespace MediaDock.IntegrationTests;
 public sealed class SettingsApiTests
 {
     [Fact]
+    public async Task GeminiDailyUsageGroupsReservationsAtPacificMidnight()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_gemini_usage_test");
+        var pacific = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, pacific).DateTime);
+        var midnight = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(TimeOnly.MinValue), pacific));
+        host.Db.GeminiQuotaReservations.AddRange(
+            new GeminiQuotaReservationEntity { ReservedAt = midnight.AddTicks(-10), InputTokens = 1 },
+            new GeminiQuotaReservationEntity { ReservedAt = midnight, InputTokens = 1 },
+            new GeminiQuotaReservationEntity { ReservedAt = midnight.AddMinutes(1), InputTokens = 1 },
+            new GeminiQuotaReservationEntity { ReservedAt = midnight.AddDays(-40), InputTokens = 1 });
+        await host.Db.SaveChangesAsync();
+
+        using var response = await host.Client.GetAsync("/api/settings/providers/gemini/usage");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var usage = await response.Content.ReadFromJsonAsync<List<GeminiDailyUsageResponse>>();
+        Assert.NotNull(usage);
+        Assert.Equal(30, usage.Count);
+        Assert.Equal(new GeminiDailyUsageResponse(today, 2), usage[0]);
+        Assert.Equal(new GeminiDailyUsageResponse(today.AddDays(-1), 1), usage[1]);
+        Assert.Equal(0, usage[2].ReservedRequests);
+    }
+
+    [Fact]
     public async Task GeminiRuntimeConfigurationRequiresReadableKeyAndExplicitQuotas()
     {
         await using var host = await CatalogApiTestHost.CreateAsync("mediadock_gemini_runtime_config_test");

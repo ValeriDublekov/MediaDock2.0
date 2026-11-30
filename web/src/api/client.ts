@@ -33,6 +33,7 @@ import type {
   GoldenGlobeImdbLinkResult,
   GeminiSettings,
   GeminiSettingsInput,
+  GeminiDailyUsage,
   MovieAwardRecognition,
   MovieTablesDashboard,
   Occurrence,
@@ -420,6 +421,10 @@ export function getProviderSettings(fetcher?: typeof fetch) {
 
 export function getGeminiSettings(fetcher?: typeof fetch) {
   return requestJson<GeminiSettings>('/settings/providers/gemini', {}, fetcher)
+}
+
+export function getGeminiDailyUsage(fetcher?: typeof fetch) {
+  return requestJson<GeminiDailyUsage[]>('/settings/providers/gemini/usage', {}, fetcher)
 }
 
 export function updateGeminiSettings(input: GeminiSettingsInput, fetcher?: typeof fetch) {

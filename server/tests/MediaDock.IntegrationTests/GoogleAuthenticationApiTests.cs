@@ -331,6 +331,8 @@ public sealed class GoogleAuthenticationApiTests
 
         using var geminiSettings = await client.GetAsync("/api/settings/providers/gemini");
         Assert.Equal(HttpStatusCode.Forbidden, geminiSettings.StatusCode);
+        using var geminiUsage = await client.GetAsync("/api/settings/providers/gemini/usage");
+        Assert.Equal(HttpStatusCode.Forbidden, geminiUsage.StatusCode);
         using var updateGemini = new HttpRequestMessage(HttpMethod.Put, "/api/settings/providers/gemini")
         {
             Content = JsonContent.Create(new { apiKey = "test-key" })

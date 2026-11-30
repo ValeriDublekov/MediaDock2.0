@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Encodings.Web;
 using MediaDock.Application.Ingestion;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaDock.Infrastructure.Ingestion;
 
@@ -33,9 +36,11 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
     private readonly string model;
     private readonly string apiKey;
     private readonly GeminiQuotaLimits? limits;
+    private readonly ILogger<GeminiRecoveryRecommendationAdapter> logger;
 
     internal GeminiRecoveryRecommendationAdapter(PostgresGeminiQuotaLimiter limiter, TimeProvider timeProvider,
-        HttpMessageHandler handler, bool enabled, string model, string apiKey, GeminiQuotaLimits? limits)
+        HttpMessageHandler handler, bool enabled, string model, string apiKey, GeminiQuotaLimits? limits,
+        ILogger<GeminiRecoveryRecommendationAdapter>? logger = null)
     {
         this.limiter = limiter;
         this.timeProvider = timeProvider;
@@ -44,14 +49,16 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         this.model = model;
         this.apiKey = apiKey;
         this.limits = limits;
+        this.logger = logger ?? NullLogger<GeminiRecoveryRecommendationAdapter>.Instance;
     }
 
     public static GeminiRecoveryRecommendationAdapter Create(PostgresGeminiQuotaLimiter limiter, TimeProvider timeProvider,
-        bool enabled, string model, string apiKey, GeminiQuotaLimits? limits) =>
-        new(limiter, timeProvider, new SocketsHttpHandler { AllowAutoRedirect = false }, enabled, model, apiKey, limits);
+        bool enabled, string model, string apiKey, GeminiQuotaLimits? limits,
+        ILogger<GeminiRecoveryRecommendationAdapter>? logger = null) =>
+        new(limiter, timeProvider, new SocketsHttpHandler { AllowAutoRedirect = false }, enabled, model, apiKey, limits, logger);
 
     public async Task<GeminiRecoveryResponse> RecommendAsync(
-        IReadOnlyList<GeminiRecoveryGroup> groups, CancellationToken cancellationToken = default)
+        IReadOnlyList<GeminiRecoveryGroup> groups, CancellationToken cancellationToken = default, Guid? operationId = null)
     {
         if (!enabled)
         {
@@ -106,7 +113,7 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
                 }
             }
         });
-        var transport = await SendAsync(body, cancellationToken);
+        var transport = await SendAsync(body, operationId, cancellationToken);
         if (transport.Status != "ok")
         {
             return new(transport.Status, transport.NextAttemptAt);
@@ -114,6 +121,8 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
 
         var inputs = groups.Select(group => new RecoveryRecommendationInput(group.Id, group.TriedQueries, group.PreviousNovelQueryCount)).ToArray();
         var validation = RecoveryRecommendations.Validate(transport.Text, inputs);
+        logger.LogInformation("AI fix {OperationId}: Gemini recommendation validation {Validation}", operationId,
+            RedactKey(JsonSerializer.Serialize(validation)));
         return validation.EnvelopeValid ? new("ok", Validation: validation) : new("invalid_response");
     }
 
@@ -177,7 +186,7 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
                 }
             }
         });
-        var transport = await SendAsync(body, cancellationToken);
+        var transport = await SendAsync(body, null, cancellationToken);
         if (transport.Status != "ok") return new(transport.Status, transport.NextAttemptAt);
         var inputs = groups.Select(group => new RecoverySelectionInput(group.Evidence.Id,
             group.Candidates.Select(candidate => candidate.Id).ToArray(), group.Evidence.TriedQueries,
@@ -186,12 +195,13 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         return validation.EnvelopeValid ? new("ok", Validation: validation) : new("invalid_response");
     }
 
-    private async Task<GeminiTransportResult> SendAsync(string body, CancellationToken cancellationToken)
+    private async Task<GeminiTransportResult> SendAsync(string body, Guid? operationId, CancellationToken cancellationToken)
     {
         var reservation = await limiter.TryReserveAsync(limits, timeProvider.GetUtcNow(),
             checked(Encoding.UTF8.GetByteCount(body) + 1024), cancellationToken);
         if (!reservation.Decision.Allowed)
         {
+            logger.LogInformation("AI fix {OperationId}: Gemini request denied: {Reason}; next attempt {NextAttemptAt}", operationId, reservation.Decision.Reason, reservation.Decision.NextAttemptAt);
             return new(reservation.Decision.Reason, reservation.Decision.NextAttemptAt);
         }
 
@@ -203,35 +213,87 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
+            logger.LogInformation("AI fix {OperationId}, Gemini reservation {ReservationId}: POST generativelanguage.googleapis.com/v1beta/models/{Model}:generateContent request {Body}",
+                operationId, reservation.ReservationId, model, RedactKey(body));
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
-            {
-                var retryAt = RetryAt(response.Headers.RetryAfter);
-                await limiter.RecordProviderThrottleAsync(reservation.ReservationId!.Value, retryAt, cancellationToken);
-                return new("provider_quota", retryAt);
-            }
-
+            logger.LogInformation("Gemini reservation {ReservationId}: HTTP {StatusCode}", reservation.ReservationId, (int)response.StatusCode);
             if (!response.IsSuccessStatusCode)
             {
-                return new(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "authentication_error" : "provider_error");
+                DateTimeOffset? retryAt = null;
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                {
+                    retryAt = RetryAt(response.Headers.RetryAfter);
+                    await limiter.RecordProviderThrottleAsync(reservation.ReservationId!.Value, retryAt.Value, cancellationToken);
+                }
+                try
+                {
+                    await LogResponseAsync(response, reservation.ReservationId!.Value, timeout.Token);
+                }
+                catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException ||
+                    exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogInformation("Gemini reservation {ReservationId}: error response unavailable or too large", reservation.ReservationId);
+                }
+                return response.StatusCode == HttpStatusCode.TooManyRequests ? new("provider_quota", retryAt) :
+                    new(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "authentication_error" : "provider_error");
             }
+            var responseBody = await LogResponseAsync(response, reservation.ReservationId!.Value, timeout.Token);
+            return await ParseResponseAsync(responseBody, reservation.ReservationId.Value, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            logger.LogInformation("Gemini reservation {ReservationId}: invalid JSON response", reservation.ReservationId);
+            return new("invalid_response");
+        }
+        catch (HttpRequestException)
+        {
+            logger.LogInformation("Gemini reservation {ReservationId}: transport error", reservation.ReservationId);
+            return new("transport_error");
+        }
+        catch (IOException)
+        {
+            logger.LogInformation("Gemini reservation {ReservationId}: response read error", reservation.ReservationId);
+            return new("transport_error");
+        }
+        catch (InvalidDataException)
+        {
+            logger.LogInformation("Gemini reservation {ReservationId}: response too large", reservation.ReservationId);
+            return new("invalid_response");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogInformation("Gemini reservation {ReservationId}: timeout", reservation.ReservationId);
+            return new("timeout");
+        }
+    }
 
-            if (response.Content.Headers.ContentLength > MaximumResponseBytes)
-            {
-                return new("invalid_response");
-            }
+    private async Task<string> LogResponseAsync(HttpResponseMessage response, long reservationId, CancellationToken token)
+    {
+        if (response.Content.Headers.ContentLength > MaximumResponseBytes) throw new InvalidDataException();
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[4096];
+        int count;
+        while ((count = await stream.ReadAsync(chunk, token)) > 0)
+        {
+            if (buffer.Length + count > MaximumResponseBytes) throw new InvalidDataException();
+            buffer.Write(chunk, 0, count);
+        }
+        var body = Encoding.UTF8.GetString(buffer.ToArray());
+        logger.LogInformation("Gemini reservation {ReservationId}: response {Body}", reservationId,
+            JsonSerializer.Serialize(RedactKey(body)));
+        return body;
+    }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[4096];
-            int count;
-            while ((count = await stream.ReadAsync(chunk, timeout.Token)) > 0)
-            {
-                if (buffer.Length + count > MaximumResponseBytes) return new("invalid_response");
-                buffer.Write(chunk, 0, count);
-            }
+    private string RedactKey(string value) => value
+        .Replace(JsonSerializer.Serialize(apiKey)[1..^1], "[redacted]", StringComparison.Ordinal)
+        .Replace(JsonSerializer.Serialize(apiKey, new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })[1..^1], "[redacted]", StringComparison.Ordinal)
+        .Replace(Uri.EscapeDataString(apiKey), "[redacted]", StringComparison.Ordinal)
+        .Replace(apiKey, "[redacted]", StringComparison.Ordinal);
 
-            using var document = JsonDocument.Parse(buffer.ToArray());
+    private async Task<GeminiTransportResult> ParseResponseAsync(string responseBody, long reservationId, CancellationToken cancellationToken)
+    {
+            using var document = JsonDocument.Parse(responseBody);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
@@ -242,7 +304,7 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
                 usage.TryGetProperty("promptTokenCount", out var tokenCount) && tokenCount.ValueKind == JsonValueKind.Number &&
                 tokenCount.TryGetInt32(out var actual) && actual > 0)
             {
-                await limiter.ReconcileInputTokensAsync(reservation.ReservationId!.Value, actual, cancellationToken);
+                await limiter.ReconcileInputTokensAsync(reservationId, actual, cancellationToken);
             }
 
             if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array ||
@@ -256,23 +318,6 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
             }
 
             return new("ok", Text: text.GetString());
-        }
-        catch (JsonException)
-        {
-            return new("invalid_response");
-        }
-        catch (HttpRequestException)
-        {
-            return new("transport_error");
-        }
-        catch (IOException)
-        {
-            return new("transport_error");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new("timeout");
-        }
     }
 
     private sealed record GeminiTransportResult(string Status, DateTimeOffset? NextAttemptAt = null, string? Text = null);

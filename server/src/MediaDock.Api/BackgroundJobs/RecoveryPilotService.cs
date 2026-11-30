@@ -18,7 +18,7 @@ public sealed record RecoveryPilotResponse(string Status, string? Reason, Guid? 
 
 internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider clock, IConfiguration configuration,
     IHostEnvironment environment, GeminiRuntimeConfigurationReader geminiSettings, IOmdbClientFactory omdbFactory,
-    IMetadataCacheStore cache, IImdbTitleLookup imdbLookup,
+    IMetadataCacheStore cache, IImdbTitleLookup imdbLookup, ILogger<RecoveryPilotService> logger,
     Func<PostgresGeminiQuotaLimiter, TimeProvider, string, string, GeminiQuotaLimits, GeminiRecoveryRecommendationAdapter> createGemini)
 {
     private const string FixtureRawTitle = "First Name / Second Name [2001]";
@@ -135,13 +135,14 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
 
     private async Task<string> RunLiveAsync(Guid operationId, CancellationToken token)
     {
+        logger.LogInformation("AI fix {OperationId}: starting live recovery", operationId);
         var settings = await LiveSettingsAsync(token) ?? throw new InvalidOperationException("Recovery provider settings are unavailable.");
         var limits = new GeminiQuotaLimits(settings.Gemini.RequestsPerMinute!.Value,
             settings.Gemini.InputTokensPerMinute!.Value, settings.Gemini.RequestsPerDay!.Value, 20);
         using var adapter = createGemini(new PostgresGeminiQuotaLimiter(db), clock,
             settings.Model, settings.Gemini.ApiKey!, limits);
         var executor = PostgresRecoveryDeterministicExecutor.CreateWithOmdb(db, clock, omdbFactory, cache, imdbLookup,
-            settings.OmdbKey, settings.OmdbLimit, operationId);
+            settings.OmdbKey, settings.OmdbLimit, operationId, logger);
         var recommendation = new PostgresRecoveryOfflineRecommendationExecutor(db, clock,
             (_, _) => throw new InvalidOperationException("Candidate context is required."), settings.Model,
             async (candidate, input, cancellationToken) =>
@@ -150,7 +151,8 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
                     .Select(item => item.Title).Take(8).ToArray();
                 var group = new GeminiRecoveryGroup(input.Id, aliases, candidate.FeedType, candidate.ParsedYear,
                     candidate.FailureReason, input.TriedQueries, input.PreviousNovelQueryCount);
-                var response = await adapter.RecommendAsync([group], cancellationToken);
+                var response = await adapter.RecommendAsync([group], cancellationToken, operationId);
+                logger.LogInformation("AI fix {OperationId}: Gemini recommendation status {Status}", operationId, response.Status);
                 if (response.Status != "ok" || response.Validation?.Items.GetValueOrDefault(input.Id) is not { Error: null } result)
                     return "{}";
                 return JsonSerializer.Serialize(new { items = new[] { new { id = input.Id,
@@ -161,6 +163,7 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
             var result = await executor.RunOneAsync(operationId, token);
             if (result == RecoveryExecutionResult.AwaitingSelection)
                 result = await recommendation.RunOneAsync(operationId, token);
+            logger.LogInformation("AI fix {OperationId}: step {Step} result {Result}", operationId, index + 1, result);
             if (result != RecoveryExecutionResult.Progressed) return result.ToString();
         }
         return "limit_reached";

@@ -59,7 +59,8 @@ public static class ApiServiceCollectionExtensions
 		services.AddScoped<BackgroundJobScheduler>();
 		services.AddScoped<RecoveryPilotService>();
 		services.AddSingleton<Func<PostgresGeminiQuotaLimiter, TimeProvider, string, string, GeminiQuotaLimits, GeminiRecoveryRecommendationAdapter>>(
-			_ => (limiter, clock, model, key, limits) => GeminiRecoveryRecommendationAdapter.Create(limiter, clock, true, model, key, limits));
+			provider => (limiter, clock, model, key, limits) => GeminiRecoveryRecommendationAdapter.Create(limiter, clock, true, model, key, limits,
+				provider.GetRequiredService<ILogger<GeminiRecoveryRecommendationAdapter>>()));
 		services.AddScoped(typeof(IBackgroundJobServiceFactory<>), typeof(BackgroundJobServiceFactory<>));
 		services.AddKeyedScoped<IBackgroundJobHandler, RssScanBackgroundJobHandler>("rss_scan");
 		services.AddKeyedScoped<IBackgroundJobHandler, RecoveryPilotBackgroundJobHandler>("rss_match_recovery");

@@ -4,6 +4,7 @@ using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MediaDock.IntegrationTests;
 
@@ -140,7 +141,8 @@ public sealed class RecoveryOperationStoreTests
         var operationId = (await new PostgresRecoveryOperationStore(db).GetOrCreateAsync(log.Id, now))!.Value;
         var handler = new NotFoundHandler();
         using var httpClient = new HttpClient(handler);
-        var factory = new OmdbClientFactory(httpClient, new PostgresOmdbRequestBudget(db), TimeProvider.System, db);
+        var logger = new RecordingOmdbLogger();
+        var factory = new OmdbClientFactory(httpClient, new PostgresOmdbRequestBudget(db), TimeProvider.System, db, logger);
         var executor = PostgresRecoveryDeterministicExecutor.CreateWithOmdb(db, TimeProvider.System, factory,
             new PostgresMetadataCacheStore(db), new PostgresImdbTitleLookup(db), "fixture-key", 1000, operationId);
         await Assert.ThrowsAsync<ArgumentException>(() => executor.RunOneAsync(Guid.NewGuid()));
@@ -153,6 +155,12 @@ public sealed class RecoveryOperationStoreTests
 
         Assert.Equal(RecoveryExecutionResult.AwaitingSelection, await executor.RunOneAsync(operationId));
         Assert.Equal(6, handler.RequestCount);
+        var requests = logger.Messages.Where(message => message.Contains("GET www.omdbapi.com lookup")).ToArray();
+        Assert.Equal(6, requests.Length);
+        Assert.Contains(requests, message => message.Contains("\"year\":2001"));
+        Assert.Contains(requests, message => message.Contains("\"year\":null"));
+        Assert.All(logger.Messages, message => Assert.DoesNotContain("fixture-key", message));
+        Assert.All(requests, message => Assert.Contains(operationId.ToString(), message));
         Assert.Equal(6, (await db.RecoveryOmdbAttemptCounts.AsNoTracking().SingleAsync()).Attempts);
         Assert.Equal(6, (await db.OmdbDailyUsage.AsNoTracking().SingleAsync()).RecoveryRequests);
         Assert.Equal(3, await db.RecoveryNovelQueries.AsNoTracking().CountAsync(entry => entry.Outcome == "not_found"));
@@ -169,6 +177,15 @@ public sealed class RecoveryOperationStoreTests
                 Content = new StringContent("{\"Response\":\"False\",\"Error\":\"Movie not found!\"}")
             });
         }
+    }
+
+    private sealed class RecordingOmdbLogger : ILogger<OmdbClient>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
     [Fact]

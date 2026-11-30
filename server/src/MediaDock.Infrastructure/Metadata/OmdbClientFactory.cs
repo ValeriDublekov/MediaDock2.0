@@ -1,6 +1,7 @@
 using MediaDock.Application.Metadata;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Persistence;
+using Microsoft.Extensions.Logging;
 
 namespace MediaDock.Infrastructure.Metadata;
 
@@ -8,7 +9,8 @@ public sealed class OmdbClientFactory(
     HttpClient httpClient,
     IOmdbRequestBudget requestBudget,
     TimeProvider timeProvider,
-    MediaDockDbContext dbContext) : IOmdbClientFactory
+    MediaDockDbContext dbContext,
+    ILogger<OmdbClient>? logger = null) : IOmdbClientFactory
 {
     public IOmdbClient Create(string apiKey, int dailyRequestLimit) => new OmdbClient(
         httpClient,
@@ -25,6 +27,7 @@ public sealed class OmdbClientFactory(
         }
 
         return new OmdbClient(httpClient, apiKey, requestBudget: requestBudget, dailyRequestLimit: dailyRequestLimit,
-            timeProvider: timeProvider, attemptBudget: new PostgresRecoveryOmdbAttemptBudget(dbContext, groupId));
+            timeProvider: timeProvider, attemptBudget: new PostgresRecoveryOmdbAttemptBudget(dbContext, groupId),
+            recoveryOperationId: groupId, logger: logger);
     }
 }

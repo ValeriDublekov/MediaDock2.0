@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using MediaDock.Application.Matching;
 using MediaDock.Application.Metadata;
+using Microsoft.Extensions.Logging;
 
 namespace MediaDock.Infrastructure.Metadata;
 
@@ -20,6 +21,8 @@ public sealed class OmdbClient : IOmdbClient
     private readonly IOmdbAttemptBudget? _attemptBudget;
     private readonly int _dailyRequestLimit;
     private readonly TimeProvider _timeProvider;
+    private readonly Guid? _recoveryOperationId;
+    private readonly ILogger<OmdbClient>? _logger;
 
     public OmdbClient(
         HttpClient httpClient,
@@ -29,7 +32,9 @@ public sealed class OmdbClient : IOmdbClient
         IOmdbRequestBudget? requestBudget = null,
         int dailyRequestLimit = int.MaxValue,
         TimeProvider? timeProvider = null,
-        IOmdbAttemptBudget? attemptBudget = null)
+        IOmdbAttemptBudget? attemptBudget = null,
+        Guid? recoveryOperationId = null,
+        ILogger<OmdbClient>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -55,6 +60,8 @@ public sealed class OmdbClient : IOmdbClient
         _attemptBudget = attemptBudget;
         _dailyRequestLimit = Math.Min(dailyRequestLimit, OmdbRequestBudgetLimits.MaximumDailyRequests);
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _recoveryOperationId = recoveryOperationId;
+        _logger = logger;
     }
 
     public async Task<MetadataLookupResult> LookupAsync(
@@ -115,7 +122,8 @@ public sealed class OmdbClient : IOmdbClient
             cancellationToken,
             ParseResponse,
             result => result,
-            result => result);
+            result => result,
+            JsonSerializer.Serialize(new { title, year, sourceType, imdbId }).Replace(_apiKey, "[redacted]", StringComparison.Ordinal));
     }
 
     public Task<MetadataSearchResult> SearchAsync(
@@ -168,7 +176,8 @@ public sealed class OmdbClient : IOmdbClient
         CancellationToken cancellationToken,
         Func<byte[], T> parseResponse,
         Func<MetadataLookupResult, T> convertError,
-        Func<T, MetadataLookupResult> asLookupResult)
+        Func<T, MetadataLookupResult> asLookupResult,
+        string? recoveryRequest = null)
     {
         if ((requestPurpose == OmdbRequestPurpose.RssMatchRecovery) != (_attemptBudget is not null))
         {
@@ -212,10 +221,14 @@ public sealed class OmdbClient : IOmdbClient
 
         try
         {
+            if (_recoveryOperationId is not null)
+                _logger?.LogInformation("AI fix {OperationId}: GET www.omdbapi.com lookup {Request}", _recoveryOperationId, recoveryRequest);
             using var response = await _httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeoutSource.Token);
+            if (_recoveryOperationId is not null)
+                _logger?.LogInformation("AI fix {OperationId}: OMDb HTTP {StatusCode}", _recoveryOperationId, (int)response.StatusCode);
             if ((int)response.StatusCode is < 200 or >= 300)
             {
                 var errorBody = await ReadBoundedAsync(response.Content, timeoutSource.Token);

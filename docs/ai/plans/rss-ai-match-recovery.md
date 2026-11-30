@@ -1,6 +1,6 @@
 # RSS AI Match Recovery
 
-Status: manual-review pilot connected to Gemini and bounded OMDb, tested with offline transports, 2026-11-30. Live mode is disabled by default. The owner has authorized enabling it for personal use at their responsibility; provider eligibility remains unverified. Browser verification remains separate from automated web tests.
+Status: manual-review pilot connected to Gemini and bounded OMDb, tested with offline transports, 2026-11-30. Live mode is disabled by default but enabled on the production host at the owner's responsibility; provider eligibility remains unverified. Browser and live-provider verification remain outstanding.
 
 ## Current Goal: One-Item Review Pilot
 
@@ -44,9 +44,10 @@ Reuse the current uncommitted offline infrastructure where it supports the end-t
 
 ## Implementation Progress
 
+- On 2026-11-30 the owner authorized the personal-use live pilot without establishing provider-term eligibility. Production image `dbc73179c4eda574823639d04812fafaf97f3806` was recreated with `RECOVERY_PILOT_LIVE_ENABLED=true` and `RECOVERY_PILOT_GEMINI_MODEL=gemini-3.5-flash-lite` in the protected host `.env`. The owner reported project limits of 15 RPM, 250000 input TPM and 500 RPD, which are present in settings. The existing OMDb key and limit are configured. The API is running, readiness returned HTTP 200, and the Cloudflare network was reattached. No Gemini or OMDb request was dispatched during activation; the UI and live provider path remain unverified. Project billing status was not independently verified.
 - The live composition was exercised offline through the API and dispatcher with stubbed Gemini and OMDb HTTP handlers: success, missing settings, quota denial, provider errors, duplicate dispatch, explicit confirmation and stale confirmation. The complete backend suites passed: server unit 216/216 and disposable PostgreSQL integration 196/196. Markdown links and Compose configuration passed. A new full local suite and browser checks were not authorized in this iteration. No live provider requests, existing API restart or restored/production migration occurred.
 - The offline deterministic executor rejects found results with an invalid IMDb ID, empty title or incompatible source type and persists a bounded metadata snapshot alongside new found query outcomes. Older found outcomes may lack snapshots and are not automatically proposals. The fixture pilot connects history, API, a durable background job and explicit manual confirmation; its migrations have been exercised only on disposable PostgreSQL. The accepted concurrency limitation is documented above.
-- The owner selected the free Gemini eligibility path and approved deferring deployed-version and project-quota checks while developing offline. Applicability of the provider terms, project-specific limits, and deployed state still require verification before live use.
+- During offline development the owner selected the free Gemini path and approved deferring deployed-version and project-quota checks. Applicability of the provider terms remains unverified.
 - Offline preparation extracts explicit aliases beyond the normal parser's three-candidate limit and plans at most three novel title/year queries, using Unicode-normalized query keys. It does not change ordinary ingestion or automatically apply matches.
 - Offline grouping combines selected candidates only when their complete raw title and feed type are identical, the parsed year is present and unambiguous, and multiple aliases include a multiword title. Other candidates remain separate. This conservative grouping does not establish a unique work or authorize fan-out or persistence.
 - A synthetic test confirms that ordinary title verification cannot see a fourth alias. This is not the independently labeled corpus or the deterministic recovery measurement required by Phase 1; both remain outstanding.

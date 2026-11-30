@@ -10,6 +10,7 @@ import {
   getBackgroundJobEvents,
   getFavorites,
   getIgnoredMovies,
+  getGeminiDailyUsage,
   getGeminiSettings,
   getOmdbDailyUsage,
   getProviderSettings,
@@ -48,6 +49,7 @@ vi.mock('../../api/client', () => ({
   getBackgroundJobEvents: vi.fn(),
   getFavorites: vi.fn(),
   getIgnoredMovies: vi.fn(),
+  getGeminiDailyUsage: vi.fn(),
   getGeminiSettings: vi.fn(),
   getPersonalRatingsEnrichmentJob: vi.fn(),
   getOmdbDailyUsage: vi.fn(),
@@ -117,6 +119,7 @@ describe('SourceSettingsView', () => {
     vi.mocked(getFavorites).mockReset().mockResolvedValue({ items: [], page: 1, pageSize: titlePageSize, totalCount: 0, totalPages: 0 })
     vi.mocked(getIgnoredMovies).mockReset().mockResolvedValue({ items: [], page: 1, pageSize: titlePageSize, totalCount: 0, totalPages: 0 })
     vi.mocked(getOmdbDailyUsage).mockReset().mockResolvedValue([])
+    vi.mocked(getGeminiDailyUsage).mockReset().mockResolvedValue([])
     vi.mocked(getGeminiSettings).mockReset().mockResolvedValue({ apiKeyConfigured: true, requestsPerMinute: null, inputTokensPerMinute: null, requestsPerDay: null })
     vi.mocked(updateGeminiSettings).mockReset().mockResolvedValue({ apiKeyConfigured: true, requestsPerMinute: 5, inputTokensPerMinute: 10000, requestsPerDay: 20 })
     vi.mocked(getPersonalRatings).mockReset().mockResolvedValue({
@@ -173,6 +176,13 @@ describe('SourceSettingsView', () => {
     await waitFor(() => expect(updateGeminiSettings).toHaveBeenCalledWith({ apiKey: 'test-secret', clearApiKey: false, requestsPerMinute: 5, inputTokensPerMinute: 10000, requestsPerDay: 20 }))
     expect(await screen.findByText('Gemini settings saved.')).toBeTruthy()
     expect(keyInput.value).toBe('')
+  })
+
+  it('shows Gemini daily reservation counts', async () => {
+    vi.mocked(getGeminiDailyUsage).mockResolvedValue([{ pacificDate: '2026-11-30', reservedRequests: 3 }])
+    render(<GeminiProviderView />)
+    expect(await screen.findByText('2026-11-30')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
   })
 
   it('shows per-day OMDb counts and why that day was blocked', async () => {

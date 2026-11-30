@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { addPersonalRating, enqueuePersonalRatingsEnrichment, getGeminiSettings, getOmdbDailyUsage, getPersonalRatings, getPersonalRatingsEnrichmentJob, getProviderSettings, getVersion, removePersonalRating, testOmdbApi, updateGeminiSettings, updateProviderSettings } from '../../api/client'
-import type { BackgroundJob, GeminiSettings, OmdbDailyUsage, OmdbDiagnostic, PageResponse, PersonalRating, PersonalRatingsSort, ProviderSettings, ProviderSettingsInput, SystemVersion } from '../../api/types'
+import { addPersonalRating, enqueuePersonalRatingsEnrichment, getGeminiDailyUsage, getGeminiSettings, getOmdbDailyUsage, getPersonalRatings, getPersonalRatingsEnrichmentJob, getProviderSettings, getVersion, removePersonalRating, testOmdbApi, updateGeminiSettings, updateProviderSettings } from '../../api/client'
+import type { BackgroundJob, GeminiDailyUsage, GeminiSettings, OmdbDailyUsage, OmdbDiagnostic, PageResponse, PersonalRating, PersonalRatingsSort, ProviderSettings, ProviderSettingsInput, SystemVersion } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/Feedback'
 import { EmptyState } from '../../components/Feedback'
 import { ImdbCandidatePicker } from '../../components/ImdbCandidatePicker'
@@ -277,6 +277,7 @@ export function PersonalRatingsView() {
 
 export function GeminiProviderView() {
   const [settings, setSettings] = useState<GeminiSettings | null>(null)
+  const [usage, setUsage] = useState<GeminiDailyUsage[]>([])
   const [apiKey, setApiKey] = useState('')
   const [clearApiKey, setClearApiKey] = useState(false)
   const [requestsPerMinute, setRequestsPerMinute] = useState('')
@@ -289,9 +290,10 @@ export function GeminiProviderView() {
 
   useEffect(() => {
     let active = true
-    getGeminiSettings().then((value) => {
+    Promise.all([getGeminiSettings(), getGeminiDailyUsage()]).then(([value, dailyUsage]) => {
       if (!active) return
       setSettings(value)
+      setUsage(dailyUsage)
       setRequestsPerMinute(value.requestsPerMinute?.toString() ?? '')
       setInputTokensPerMinute(value.inputTokensPerMinute?.toString() ?? '')
       setRequestsPerDay(value.requestsPerDay?.toString() ?? '')
@@ -331,7 +333,6 @@ export function GeminiProviderView() {
   return (
     <section aria-labelledby="gemini-heading" className="management-section">
       <h2 id="gemini-heading">Gemini provider</h2>
-      <p className="section-caption">Model: gemini-3.5-flash-lite. Recovery is not yet available.</p>
       <form className="settings-form" onSubmit={save}>
         <div className="field">
           <label htmlFor="gemini-api-key">Gemini API key</label>
@@ -346,6 +347,16 @@ export function GeminiProviderView() {
         {saved && <p className="form-message" role="status">Gemini settings saved.</p>}
         <div className="form-actions"><button className="button" disabled={saving} type="submit">{saving ? 'Saving...' : 'Save Gemini settings'}</button></div>
       </form>
+      <div aria-label="Gemini daily request history" className="usage-history">
+        <h3>Daily request history</h3>
+        <p className="section-caption">Pacific time. Reserved requests can include an interrupted request and exclude usage outside MediaDock.</p>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th scope="col">Date (Pacific)</th><th scope="col">Reserved requests</th></tr></thead>
+            <tbody>{usage.map((day) => <tr key={day.pacificDate}><td>{day.pacificDate}</td><td>{day.reservedRequests}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </div>
     </section>
   )
 }

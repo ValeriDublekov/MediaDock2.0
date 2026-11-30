@@ -89,9 +89,14 @@ acceptance is not proof of Gmail or inbox delivery; monitor the Postfix queue
 and logs. If the API stops after Postfix accepts a message but before the
 database commit, the message may be sent again. Pending and sent notification
 records are removed if their associated release or user is deleted; rolling
-back the notification migration drops all queued and sent records. No host
-configuration, network attachment, migration, or deployment is changed by
-committing this implementation.
+back the notification migration drops all queued and sent records.
+
+On 2026-11-30, the notification migration and API image `dbc7317` were verified
+on the host. Delivery was enabled using the mail Compose override, and the API
+was recreated with its existing image, bind, default network, and Cloudflare
+network intact. A test message sent from the API container through Postfix was
+accepted by Gmail; inbox receipt still requires recipient confirmation. The
+deploy configuration includes the override for subsequent deployments.
 
 ## Gmail Credentials
 
