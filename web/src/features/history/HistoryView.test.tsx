@@ -66,7 +66,7 @@ describe('HistoryView parse diagnosis', () => {
     const proposal = { status: 'proposal' as const, reason: 'Offline fixture result; identity is uncertain and requires review.',
       operationId: '00000000-0000-0000-0000-000000000001', jobId: 7, query: 'Hidden Garden',
       candidate: { title: 'Hidden Garden', year: 2001, imdbId: 'tt1234567', sourceType: 'movie' as const } }
-    vi.mocked(getParseLogs).mockResolvedValue(createPage([entry]))
+    vi.mocked(getParseLogs).mockImplementation(async (query) => query.pageSize === 100 ? createPage([]) : createPage([entry]))
     vi.mocked(getParseLogRecovery).mockResolvedValue(eligible)
     vi.mocked(startParseLogRecovery).mockResolvedValue(proposal)
     vi.mocked(applyParseLogImdbCandidate).mockResolvedValue({ torrentTitleId: 17, imdbId: 'tt1234567' })
@@ -236,6 +236,7 @@ describe('HistoryView parse diagnosis', () => {
     }
     vi.mocked(getParseLogs)
       .mockResolvedValueOnce(createPage([entry]))
+      .mockResolvedValueOnce(createPage([]))
       .mockResolvedValueOnce(createPage([createLog({
         ...entry,
         omdbStatus: 'found',
@@ -262,10 +263,67 @@ describe('HistoryView parse diagnosis', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use match' }))
 
     await waitFor(() => expect(applyParseLogImdbCandidate).toHaveBeenCalledWith(42, 'tt87654321'))
-    await waitFor(() => expect(getParseLogs).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(getParseLogs).toHaveBeenCalledTimes(3))
     const resolvedRow = await screen.findByRole('row', { name: /Example Film/ })
     expect(within(resolvedRow).getByText('Resolved')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Retry IMDb match/ })).toBeNull()
+  })
+
+  it('reviews matching releases across pages and retries only unapplied selections', async () => {
+    const first = createLog({ id: 42, rawTitle: 'Example Film 720p', ignored: true, retryState: 'terminal', canRetryMatch: true })
+    const second = createLog({ id: 43, rawTitle: 'Example Film 1080p', ignored: true, retryState: 'terminal', canRetryMatch: true })
+    const third = createLog({ id: 44, rawTitle: 'Example Film 2160p', ignored: true, retryState: 'terminal', canRetryMatch: true })
+    const otherYear = createLog({ id: 45, rawTitle: 'Example Film 2023', parsedYear: 2023, ignored: true, canRetryMatch: true })
+    vi.mocked(getParseLogs).mockImplementation(async (query) => {
+      if (query.pageSize !== 100) return createPage([first])
+      if (query.page === 1) return { ...createPage([first, second, otherYear]), totalPages: 2 }
+      return { ...createPage([third]), page: 2, totalPages: 2 }
+    })
+    vi.mocked(searchParseLogImdbCandidates).mockResolvedValue({ status: 'found', candidates: [
+      { title: 'Example Film', year: 2024, imdbId: 'tt1234567', sourceType: 'movie' },
+    ], totalResults: 1, errorCode: null })
+    vi.mocked(applyParseLogImdbCandidate)
+      .mockResolvedValueOnce({ torrentTitleId: 17, imdbId: 'tt1234567' })
+      .mockResolvedValueOnce({ torrentTitleId: 17, imdbId: 'tt1234567' })
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockResolvedValueOnce({ torrentTitleId: 17, imdbId: 'tt1234567' })
+
+    render(<HistoryView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry IMDb match for Example Film' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use match' }))
+    const secondCheckbox = await screen.findByRole('checkbox', { name: /Example Film 1080p/ })
+    const thirdCheckbox = screen.getByRole('checkbox', { name: /Example Film 2160p/ })
+    expect(screen.queryByRole('checkbox', { name: /Example Film 2023/ })).toBeNull()
+    expect((secondCheckbox as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(secondCheckbox)
+    fireEvent.click(thirdCheckbox)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply match' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Temporary error')
+    expect((secondCheckbox as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry remaining' }))
+    await waitFor(() => expect(applyParseLogImdbCandidate).toHaveBeenCalledTimes(4))
+    expect(vi.mocked(applyParseLogImdbCandidate).mock.calls.map((call) => call[0])).toEqual([42, 43, 44, 44])
+  })
+
+  it('discloses a truncated related-release search before applying the match', async () => {
+    const entry = createLog({ id: 42, ignored: true, retryState: 'terminal', canRetryMatch: true })
+    vi.mocked(getParseLogs).mockImplementation(async (query) => query.pageSize === 100
+      ? { ...createPage([]), page: query.page, totalPages: 11 }
+      : createPage([entry]))
+    vi.mocked(searchParseLogImdbCandidates).mockResolvedValue({ status: 'found', candidates: [
+      { title: 'Example Film', year: 2024, imdbId: 'tt1234567', sourceType: 'movie' },
+    ], totalResults: 1, errorCode: null })
+    vi.mocked(applyParseLogImdbCandidate).mockResolvedValue({ torrentTitleId: 17, imdbId: 'tt1234567' })
+
+    render(<HistoryView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry IMDb match for Example Film' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use match' }))
+    expect(await screen.findByText('Only the first 1,000 search results were checked.')).toBeTruthy()
+    expect(applyParseLogImdbCandidate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply match' }))
+    await waitFor(() => expect(applyParseLogImdbCandidate).toHaveBeenCalledWith(42, 'tt1234567'))
   })
 
   it('shows feed-level errors in the all view without offering retry matching', async () => {

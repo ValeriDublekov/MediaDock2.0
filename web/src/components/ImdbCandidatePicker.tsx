@@ -3,6 +3,7 @@ import {
   addManualImdbTitle,
   applyCatalogTitleImdbCandidate,
   applyParseLogImdbCandidate,
+  getParseLogs,
   lookupCatalogTitleImdbCandidate,
   lookupManualImdbTitleCandidate,
   lookupParseLogImdbCandidate,
@@ -10,13 +11,13 @@ import {
   searchManualImdbTitleCandidates,
   searchParseLogImdbCandidates,
 } from '../api/client'
-import type { ImdbCandidate, ImdbCandidateSearch } from '../api/types'
+import type { FeedType, ImdbCandidate, ImdbCandidateSearch, ParseLog } from '../api/types'
 import { LoadingState } from './Feedback'
 import { formatWords } from '../shared/format'
 
 export type ImdbCandidateTarget =
   | { source: 'catalog'; id: number; title: string; rawTitle: string }
-  | { source: 'parse-log'; id: number; title: string; rawTitle: string; proposal?: { candidate: ImdbCandidate; operationId: string; query: string; reason: string } }
+  | { source: 'parse-log'; id: number; title: string; rawTitle: string; parsedTitle: string | null; parsedYear: number | null; feedType: FeedType | null; proposal?: { candidate: ImdbCandidate; operationId: string; query: string; reason: string } }
   | { source: 'manual'; list: 'favorites' | 'ignored' | 'personal-ratings' | 'imdb-titles' }
 
 export function ImdbCandidatePicker({
@@ -41,6 +42,9 @@ export function ImdbCandidatePicker({
   const [applyingImdbId, setApplyingImdbId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [ratingQuery, setRatingQuery] = useState('8')
+  const [review, setReview] = useState<{ candidate: ImdbCandidate; entries: ParseLog[]; truncated: boolean } | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
+  const [completedIds, setCompletedIds] = useState<Set<number>>(() => new Set())
   const manual = target.source === 'manual'
   const rating = Number(ratingQuery)
   const validRating = Number.isInteger(rating) && rating >= 1 && rating <= 10
@@ -122,10 +126,17 @@ export function ImdbCandidatePicker({
     setPage(1)
   }
 
-  async function applyCandidate(candidate: ImdbCandidate) {
+  function closeDialog() {
+    if (applyingImdbId !== null) return
+    if (completedIds.size > 0) void onApplied()
+    else onClose()
+  }
+
+  async function applyCandidate(candidate: ImdbCandidate, entries: ParseLog[] = []) {
     if (!candidate.imdbId) return
     setApplyingImdbId(candidate.imdbId)
     setApplyError(null)
+    const completed = new Set(completedIds)
     try {
       if (target.source === 'manual') {
         if (target.list === 'personal-ratings' && !validRating) return
@@ -136,8 +147,23 @@ export function ImdbCandidatePicker({
         await applyCatalogTitleImdbCandidate(target.id, candidate.imdbId)
         await onApplied()
       } else {
-        if (target.proposal) await applyParseLogImdbCandidate(target.id, candidate.imdbId, undefined, target.proposal.operationId)
-        else await applyParseLogImdbCandidate(target.id, candidate.imdbId)
+        if (!completed.has(target.id)) {
+          if (target.proposal) await applyParseLogImdbCandidate(target.id, candidate.imdbId, undefined, target.proposal.operationId)
+          else await applyParseLogImdbCandidate(target.id, candidate.imdbId)
+          completed.add(target.id)
+          setCompletedIds(new Set(completed))
+        }
+        for (const entry of entries) {
+          if (!selectedIds.has(entry.id) || completed.has(entry.id)) continue
+          try {
+            await applyParseLogImdbCandidate(entry.id, candidate.imdbId)
+          } catch (requestError) {
+            const message = requestError instanceof Error ? requestError.message : 'Could not apply the IMDb match.'
+            throw new Error(`Could not apply match to ${entry.rawTitle}: ${message}`)
+          }
+          completed.add(entry.id)
+          setCompletedIds(new Set(completed))
+        }
         await onApplied()
       }
     } catch (requestError) {
@@ -147,9 +173,42 @@ export function ImdbCandidatePicker({
     }
   }
 
+  async function chooseCandidate(candidate: ImdbCandidate) {
+    if (target.source !== 'parse-log' || !target.parsedTitle?.trim() || target.parsedTitle.trim().length > 200
+      || target.parsedYear === null || target.feedType === null) {
+      await applyCandidate(candidate)
+      return
+    }
+    setApplyingImdbId(candidate.imdbId)
+    setApplyError(null)
+    try {
+      const entries: ParseLog[] = []
+      const normalizedTitle = target.parsedTitle.trim().replace(/\s+/g, ' ').toLowerCase()
+      let pageNumber = 1
+      let totalPages = 0
+      do {
+        const result = await getParseLogs({ page: pageNumber, pageSize: 100, ignored: true, search: target.parsedTitle.trim() })
+        totalPages = result.totalPages
+        entries.push(...result.items.filter((entry) => entry.id !== target.id && entry.canRetryMatch
+          && entry.feedType === target.feedType && entry.parsedYear === target.parsedYear
+          && entry.parsedTitle?.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedTitle))
+        pageNumber += 1
+      } while (pageNumber <= totalPages && pageNumber <= 10)
+      if (entries.length === 0 && totalPages <= 10) {
+        await applyCandidate(candidate)
+      } else {
+        setReview({ candidate, entries, truncated: totalPages > 10 })
+      }
+    } catch (requestError) {
+      setApplyError(requestError instanceof Error ? requestError.message : 'Could not find related releases.')
+    } finally {
+      setApplyingImdbId(null)
+    }
+  }
+
   return (
     <div className="detail-backdrop" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose()
+      if (event.target === event.currentTarget) closeDialog()
     }}>
       <section aria-labelledby="imdb-candidate-heading" aria-modal="true" className="detail-dialog imdb-candidate-dialog" role="dialog">
         <header className="detail-header">
@@ -157,7 +216,7 @@ export function ImdbCandidatePicker({
             <p className="eyebrow">{manual ? 'MANUAL ADD' : 'IMDb MATCH'}</p>
             <h2 id="imdb-candidate-heading">{dialogTitle}</h2>
           </div>
-          <button aria-label={manual ? 'Close manual add dialog' : 'Reject IMDb candidates'} className="button button-secondary" onClick={onClose} type="button">{manual ? 'Close' : 'Reject'}</button>
+          <button aria-label={manual ? 'Close manual add dialog' : 'Reject IMDb candidates'} className="button button-secondary" disabled={applyingImdbId !== null} onClick={closeDialog} type="button">{manual || completedIds.size > 0 ? 'Close' : 'Reject'}</button>
         </header>
 
         <div className="detail-body">
@@ -166,7 +225,7 @@ export function ImdbCandidatePicker({
             <p>{target.rawTitle}</p>
           </div>}
           {proposal && <div className="imdb-match-raw"><strong>OFFLINE FIXTURE PROPOSAL</strong><p>Query: {proposal.query}</p><p>{proposal.reason}</p></div>}
-          {!proposal && <><div aria-label="IMDb match method" className="imdb-match-tabs" role="tablist">
+          {!review && !proposal && <><div aria-label="IMDb match method" className="imdb-match-tabs" role="tablist">
             <button aria-selected={mode === 'title'} className={mode === 'title' ? 'is-active' : ''} disabled={loading} onClick={() => changeMode('title')} role="tab" type="button">Search by title</button>
             <button aria-selected={mode === 'imdb-id'} className={mode === 'imdb-id' ? 'is-active' : ''} disabled={loading} onClick={() => changeMode('imdb-id')} role="tab" type="button">IMDb ID</button>
           </div>
@@ -200,7 +259,7 @@ export function ImdbCandidatePicker({
           {!loading && !searchError && searchResult && searchResult.candidates.length === 0 && (
             <p className="imdb-candidate-empty" role="status">No IMDb matches found.</p>
           )}
-          {!loading && searchResult && searchResult.candidates.length > 0 && (
+          {!review && !loading && searchResult && searchResult.candidates.length > 0 && (
             <>
               <p className="imdb-candidate-count">
                 Showing {searchResult.candidates.length} of {searchResult.totalResults} matches
@@ -217,7 +276,7 @@ export function ImdbCandidatePicker({
                       <button
                         className="button"
                         disabled={!candidate.imdbId || applyingImdbId !== null || (target.source === 'manual' && target.list === 'personal-ratings' && !validRating)}
-                        onClick={() => { void applyCandidate(candidate) }}
+                        onClick={() => { void chooseCandidate(candidate) }}
                         type="button"
                       >{applyingImdbId === candidate.imdbId ? 'Adding' : manualActionLabel}</button>
                     </div>
@@ -231,6 +290,27 @@ export function ImdbCandidatePicker({
               </div>}
             </>
           )}
+          {review && <div className="imdb-related-releases">
+            <h3>Related releases</h3>
+            <p>{review.candidate.title} ({review.candidate.year ?? 'Year unknown'}) | {review.candidate.imdbId}</p>
+            {review.truncated && <p>Only the first 1,000 search results were checked.</p>}
+            <div className="imdb-related-release-list">
+              {review.entries.map((entry) => <label className="imdb-related-release" key={entry.id}>
+                <input checked={selectedIds.has(entry.id)} disabled={applyingImdbId !== null || completedIds.has(entry.id)} onChange={(event) => {
+                  setSelectedIds((current) => {
+                    const next = new Set(current)
+                    if (event.target.checked) next.add(entry.id)
+                    else next.delete(entry.id)
+                    return next
+                  })
+                }} type="checkbox" />
+                <span>{entry.rawTitle}<small>{entry.sourceName ?? entry.feedName}{completedIds.has(entry.id) ? ' | Applied' : ''}</small></span>
+              </label>)}
+            </div>
+            <button className="button" disabled={applyingImdbId !== null} onClick={() => { void applyCandidate(review.candidate, review.entries) }} type="button">
+              {applyingImdbId !== null ? 'Applying' : completedIds.size > 0 ? 'Retry remaining' : 'Apply match'}
+            </button>
+          </div>}
           {applyError && <p className="imdb-candidate-error" role="alert">{applyError}</p>}
         </div>
       </section>

@@ -364,6 +364,16 @@ button:disabled { cursor: not-allowed; }
 .imdb-candidate-actions { display: flex; align-items: center; gap: 14px; }
 .imdb-candidate-actions a { color: #a55239; font-size: 11px; font-weight: 700; }
 .imdb-candidate-actions .button { min-height: 33px; }
+.imdb-related-releases { display: grid; gap: 12px; }
+.imdb-related-releases h3, .imdb-related-releases p { margin: 0; }
+.imdb-related-releases h3 { font-size: 15px; }
+.imdb-related-releases p { font-size: 12px; }
+.imdb-related-release-list { display: grid; border-top: 1px solid #d4ded5; }
+.imdb-related-release { display: flex; align-items: flex-start; gap: 10px; border-bottom: 1px solid #d4ded5; padding: 10px 2px; font-size: 12px; }
+.imdb-related-release input { flex: 0 0 auto; }
+.imdb-related-release span { min-width: 0; overflow-wrap: anywhere; }
+.imdb-related-release small { display: block; margin-top: 4px; color: #758179; }
+.imdb-related-releases > .button { justify-self: start; }
 .imdb-candidate-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #d8e1d9; padding-top: 12px; color: #66736d; font-size: 11px; }
 .imdb-candidate-pagination .button { min-height: 32px; }
 .imdb-candidate-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #a64e35; font-size: 12px; overflow-wrap: anywhere; }

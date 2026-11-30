@@ -141,7 +141,8 @@ export function HistoryView({ scanRunId = null, onClearScanRun, showCleanupContr
             onProposal={(entry, recovery) => {
               if (!recovery.candidate || !recovery.operationId) return
               setImdbMatchTarget({ source: 'parse-log', id: entry.id, title: entry.parsedTitle ?? entry.rawTitle,
-                rawTitle: entry.rawTitle, proposal: { candidate: recovery.candidate, operationId: recovery.operationId,
+                rawTitle: entry.rawTitle, parsedTitle: entry.parsedTitle, parsedYear: entry.parsedYear, feedType: entry.feedType,
+                proposal: { candidate: recovery.candidate, operationId: recovery.operationId,
                   query: recovery.query ?? '', reason: `${formatWords(entry.ignoreReason ?? 'unknown failure')}. ${recovery.reason ?? ''}` } })
             }}
             onRetry={(entry) => setImdbMatchTarget({
@@ -149,6 +150,9 @@ export function HistoryView({ scanRunId = null, onClearScanRun, showCleanupContr
               id: entry.id,
               title: entry.parsedTitle ?? entry.rawTitle,
               rawTitle: entry.rawTitle,
+              parsedTitle: entry.parsedTitle,
+              parsedYear: entry.parsedYear,
+              feedType: entry.feedType,
             })}
           />}
           <Pagination onPageChange={setPage} page={activeResult} />
