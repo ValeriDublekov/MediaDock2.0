@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyParseLogImdbCandidate, deleteOldOperationalHistory, getParseLogRecovery, getParseLogs, getScanRuns, searchParseLogImdbCandidates, startParseLogRecovery } from '../../api/client'
+import { applyParseLogImdbCandidate, deleteOldOperationalHistory, getBackgroundJobEvents, getParseLogRecovery, getParseLogs, getScanRuns, retryParseLogRecovery, searchParseLogImdbCandidates, startParseLogRecovery } from '../../api/client'
 import type { ImdbCandidateSearch, PageResponse, ParseLog, ScanRun } from '../../api/types'
 import { HistoryView } from './HistoryView'
 
 vi.mock('../../api/client', () => ({
   getParseLogs: vi.fn(),
   getParseLogRecovery: vi.fn(),
+  getBackgroundJobEvents: vi.fn(),
+  retryParseLogRecovery: vi.fn(),
   startParseLogRecovery: vi.fn(),
   getScanRuns: vi.fn(),
   deleteOldOperationalHistory: vi.fn(),
@@ -78,6 +80,21 @@ describe('HistoryView parse diagnosis', () => {
     expect(applyParseLogImdbCandidate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Use match' }))
     await waitFor(() => expect(applyParseLogImdbCandidate).toHaveBeenCalledWith(44, 'tt1234567', undefined, proposal.operationId))
+  })
+
+  it('shows the recovery log and retries an undispatched failure', async () => {
+    const entry = createLog({ id: 45, retryState: 'terminal', ignoreReason: 'metadata_not_found', ignored: true, canRetryMatch: true })
+    const failed = { status: 'needs_review' as const, reason: 'Gemini recovery error: daily_quota.', operationId: 'operation', jobId: 7, query: null, candidate: null, canRetry: true }
+    vi.mocked(getParseLogs).mockResolvedValue(createPage([entry]))
+    vi.mocked(getParseLogRecovery).mockResolvedValue(failed)
+    vi.mocked(getBackgroundJobEvents).mockResolvedValue({ items: [{ id: 1, occurredAt: '2026-10-07T12:00:00Z', level: 'information', eventCode: 'recovery_diagnostic', message: 'Gemini request denied', data: { detail: '{"reason":"daily_quota"}' } }], nextAfterId: 1 })
+    vi.mocked(retryParseLogRecovery).mockResolvedValue({ ...failed, status: 'queued', canRetry: false })
+    render(<HistoryView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'AI fix result' }))
+    expect(await screen.findByText('Gemini request denied')).toBeTruthy()
+    expect(screen.getByText(/"reason": "daily_quota"/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry AI fix' }))
+    await waitFor(() => expect(retryParseLogRecovery).toHaveBeenCalledWith(45))
   })
 
   it('separates parse failures from OMDb misses and shows every lookup name', async () => {

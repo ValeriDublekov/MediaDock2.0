@@ -540,6 +540,7 @@ export interface RecoveryPilot {
   jobId: number | null
   query: string | null
   candidate: ImdbCandidate | null
+  canRetry?: boolean
 }
 
 export interface ScanRun {

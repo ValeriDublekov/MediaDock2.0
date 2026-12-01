@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { deleteOldOperationalHistory, getParseLogRecovery, getParseLogs, getScanRuns, startParseLogRecovery } from '../../api/client'
-import type { PageResponse, ParseLog, RecoveryPilot, ScanRun } from '../../api/types'
+import { deleteOldOperationalHistory, getBackgroundJobEvents, getParseLogRecovery, getParseLogs, getScanRuns, retryParseLogRecovery, startParseLogRecovery } from '../../api/client'
+import type { BackgroundJobEvent, PageResponse, ParseLog, RecoveryPilot, ScanRun } from '../../api/types'
 import { EmptyState, ErrorState, LoadingState } from '../../components/Feedback'
 import { Pagination } from '../../components/Pagination'
 import { ImdbCandidatePicker, type ImdbCandidateTarget } from '../../components/ImdbCandidatePicker'
@@ -280,6 +280,10 @@ function RecoveryAction({ entry, onProposal }: { entry: ParseLog; onProposal: (e
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [showResult, setShowResult] = useState(false)
+  const [events, setEvents] = useState<BackgroundJobEvent[]>([])
+  const [eventsError, setEventsError] = useState<string | null>(null)
+  const [loadingEvents, setLoadingEvents] = useState(false)
   useEffect(() => {
     let active = true
     getParseLogRecovery(entry.id).then((result) => { if (active) setRecovery(result) })
@@ -291,6 +295,33 @@ function RecoveryAction({ entry, onProposal }: { entry: ParseLog; onProposal: (e
     const timer = window.setTimeout(() => setRefresh((value) => value + 1), 2000)
     return () => window.clearTimeout(timer)
   }, [recovery])
+  useEffect(() => {
+    if (!showResult || !recovery?.jobId) return
+    let active = true
+    const jobId = recovery.jobId
+    async function loadEvents() {
+      setLoadingEvents(true)
+      setEventsError(null)
+      try {
+        const allEvents: BackgroundJobEvent[] = []
+        let afterId = 0
+        for (;;) {
+          const page = await getBackgroundJobEvents(jobId, { afterId, pageSize: 100 })
+          allEvents.push(...page.items)
+          if (page.items.length < 100) break
+          if (page.nextAfterId <= afterId) throw new Error('Invalid event cursor.')
+          afterId = page.nextAfterId
+        }
+        if (active) setEvents(allEvents)
+      } catch (failure) {
+        if (active) setEventsError(failure instanceof Error ? failure.message : 'Could not load recovery log.')
+      } finally {
+        if (active) setLoadingEvents(false)
+      }
+    }
+    void loadEvents()
+    return () => { active = false }
+  }, [showResult, recovery?.jobId, recovery?.status, refresh])
   async function start() {
     setStarting(true)
     setError(null)
@@ -298,10 +329,49 @@ function RecoveryAction({ entry, onProposal }: { entry: ParseLog; onProposal: (e
     catch (failure: unknown) { setError(failure instanceof Error ? failure.message : 'Could not start recovery.') }
     finally { setStarting(false) }
   }
+  async function retry() {
+    setStarting(true)
+    setError(null)
+    try { setRecovery(await retryParseLogRecovery(entry.id)); setRefresh((value) => value + 1) }
+    catch (failure: unknown) { setError(failure instanceof Error ? failure.message : 'Could not retry recovery.') }
+    finally { setStarting(false) }
+  }
   return <div className="recovery-action">
     {recovery?.status === 'eligible' && <button className="button button-secondary" disabled={starting} onClick={() => void start()} type="button">{starting ? 'Queuing' : 'AI fix'}</button>}
     {recovery?.status === 'proposal' && <button className="button button-secondary" onClick={() => onProposal(entry, recovery)} type="button">Review proposal</button>}
+    {recovery?.jobId && <button className="button button-secondary" onClick={() => setShowResult(true)} type="button">AI fix result</button>}
     {recovery && recovery.status !== 'eligible' && <span className="subtle-line">{formatWords(recovery.status)}{recovery.reason ? `: ${recovery.reason}` : ''}</span>}
     {error && <span className="subtle-line" role="alert">{error}</span>}
+    {showResult && recovery && <div className="detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowResult(false) }}>
+      <section aria-labelledby={`recovery-result-${entry.id}`} aria-modal="true" className="detail-dialog recovery-dialog" role="dialog">
+        <header className="detail-header"><div><p className="eyebrow">AI FIX</p><h2 id={`recovery-result-${entry.id}`}>Recovery result</h2></div>
+          <button className="button button-secondary" onClick={() => setShowResult(false)} type="button">Close</button></header>
+        <div className="detail-body">
+          <div className="imdb-match-raw"><strong>TITLE</strong><p>{entry.rawTitle}</p></div>
+          <div><strong>{formatWords(recovery.status)}</strong>{recovery.reason && <p>{recovery.reason}</p>}</div>
+          <div className="recovery-dialog-actions">
+            {recovery.status === 'proposal' && <button className="button" onClick={() => { setShowResult(false); onProposal(entry, recovery) }} type="button">Review proposal</button>}
+            {recovery.canRetry && <button className="button" disabled={starting} onClick={() => void retry()} type="button">{starting ? 'Queuing' : 'Retry AI fix'}</button>}
+          </div>
+          <div><strong>Operation log</strong><p className="subtle-line">Earlier runs may have only partial details.</p>
+            {loadingEvents && events.length === 0 && <p>Loading log...</p>}
+            {eventsError && <p role="alert">{eventsError}</p>}
+            {!loadingEvents && !eventsError && events.length === 0 && <p>No log entries available.</p>}
+            <ol className="recovery-log">{events.map((event) => <li key={event.id}>
+              <div><time dateTime={event.occurredAt}>{formatDate(event.occurredAt)}</time> <strong>{event.message}</strong></div>
+              {event.data && <pre>{formatRecoveryEventData(event.data)}</pre>}
+            </li>)}</ol>
+          </div>
+        </div>
+      </section>
+    </div>}
   </div>
+}
+
+function formatRecoveryEventData(data: Record<string, unknown>) {
+  if (typeof data.detail === 'string') {
+    try { return JSON.stringify(JSON.parse(data.detail), null, 2) }
+    catch { return data.detail }
+  }
+  return JSON.stringify(data, null, 2)
 }

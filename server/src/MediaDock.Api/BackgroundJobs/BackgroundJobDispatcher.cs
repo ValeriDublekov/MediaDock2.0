@@ -283,6 +283,11 @@ internal sealed class BackgroundJobDispatcher(
                     innerError
                 });
             job.InputBytes = null;
+            if (job.JobType == "rss_match_recovery")
+            {
+                job.Events.Add(new BackgroundJobEvent { OccurredAt = now, Level = "error", EventCode = "recovery_failed",
+                    Message = $"Recovery failed: {errorCode}." });
+            }
             await dbContext.SaveChangesAsync();
         }
         catch (Exception exception)

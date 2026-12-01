@@ -37,6 +37,7 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
     private readonly string apiKey;
     private readonly GeminiQuotaLimits? limits;
     private readonly ILogger<GeminiRecoveryRecommendationAdapter> logger;
+    public Func<string, string, CancellationToken, Task>? Diagnostics { get; set; }
 
     internal GeminiRecoveryRecommendationAdapter(PostgresGeminiQuotaLimiter limiter, TimeProvider timeProvider,
         HttpMessageHandler handler, bool enabled, string model, string apiKey, GeminiQuotaLimits? limits,
@@ -202,6 +203,7 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         if (!reservation.Decision.Allowed)
         {
             logger.LogInformation("AI fix {OperationId}: Gemini request denied: {Reason}; next attempt {NextAttemptAt}", operationId, reservation.Decision.Reason, reservation.Decision.NextAttemptAt);
+            await RecordAsync("Gemini request denied", JsonSerializer.Serialize(reservation.Decision), cancellationToken);
             return new(reservation.Decision.Reason, reservation.Decision.NextAttemptAt);
         }
 
@@ -215,8 +217,10 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         {
             logger.LogInformation("AI fix {OperationId}, Gemini reservation {ReservationId}: POST generativelanguage.googleapis.com/v1beta/models/{Model}:generateContent request {Body}",
                 operationId, reservation.ReservationId, model, RedactKey(body));
+            await RecordAsync($"Gemini request (reservation {reservation.ReservationId}, model {model})", body, cancellationToken);
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             logger.LogInformation("Gemini reservation {ReservationId}: HTTP {StatusCode}", reservation.ReservationId, (int)response.StatusCode);
+            await RecordAsync("Gemini HTTP response", ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture), cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 DateTimeOffset? retryAt = null;
@@ -282,8 +286,12 @@ public sealed class GeminiRecoveryRecommendationAdapter : IDisposable
         var body = Encoding.UTF8.GetString(buffer.ToArray());
         logger.LogInformation("Gemini reservation {ReservationId}: response {Body}", reservationId,
             JsonSerializer.Serialize(RedactKey(body)));
+        await RecordAsync($"Gemini response (reservation {reservationId})", body, token);
         return body;
     }
+
+    private Task RecordAsync(string message, string value, CancellationToken token) =>
+        Diagnostics?.Invoke(message, RedactKey(value), token) ?? Task.CompletedTask;
 
     private string RedactKey(string value) => value
         .Replace(JsonSerializer.Serialize(apiKey)[1..^1], "[redacted]", StringComparison.Ordinal)

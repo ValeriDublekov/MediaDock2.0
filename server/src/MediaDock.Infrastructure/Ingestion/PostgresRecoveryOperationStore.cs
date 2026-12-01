@@ -38,6 +38,51 @@ public sealed class PostgresRecoveryOperationStore(MediaDockDbContext dbContext)
         long logId, DateTimeOffset now, CancellationToken cancellationToken = default)
         => GetOrCreateCoreAsync(logId, now, true, cancellationToken);
 
+    public async Task<bool> RetryUndispatchedAsync(long logId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(5572449038609572179);", cancellationToken);
+        var candidate = await new PostgresRecoveryCandidateSelector(dbContext).GetAsync(logId, cancellationToken);
+        if (candidate is null) return false;
+        var fingerprint = Fingerprint(candidate);
+        var operation = await dbContext.RecoveryOperations.SingleOrDefaultAsync(item => item.EvidenceFingerprint == fingerprint, cancellationToken);
+        if (operation?.BackgroundJobId is null) return false;
+        var job = await dbContext.BackgroundJobs.SingleAsync(item => item.Id == operation.BackgroundJobId, cancellationToken);
+        if (job.Status is "queued" or "running") return true;
+        if (job.Status != "succeeded" || operation.State != "needs_review" || operation.LeaseId is not null ||
+            await dbContext.RecoveryNovelQueries.AnyAsync(item => item.GroupId == operation.Id && item.Outcome != "not_found", cancellationToken)) return false;
+        var decision = await dbContext.RecoveryAiDecisions.SingleOrDefaultAsync(item => item.OperationId == operation.Id && item.Stage == "recommend", cancellationToken);
+        if (decision?.CompletedAt is null || !IsRetryableUndispatchedDecision(decision.DecisionJson)) return false;
+        dbContext.RecoveryAiDecisions.Remove(decision);
+        operation.State = "awaiting_selection";
+        operation.Version++;
+        operation.UpdatedAt = now.ToUniversalTime();
+        job.Status = "queued";
+        job.EnqueuedAt = now.ToUniversalTime();
+        job.StartedAt = null;
+        job.FinishedAt = null;
+        job.CurrentStage = "queued";
+        job.ErrorCode = null;
+        job.ResultSummary = null;
+        job.Events.Add(new BackgroundJobEvent { OccurredAt = now.ToUniversalTime(), Level = "information",
+            EventCode = "recovery_retry", Message = "Retry requested after a locally denied Gemini request." });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public static bool IsRetryableUndispatchedDecision(string? json)
+    {
+        if (json is null) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("Error", out var error) && error.ValueKind == JsonValueKind.String &&
+                error.GetString() is "input_exceeds_capacity" or "minute_quota" or "daily_quota" or "quota_not_configured";
+        }
+        catch (JsonException) { return false; }
+    }
+
     private async Task<(Guid OperationId, long JobId)?> GetOrCreateCoreAsync(
         long logId, DateTimeOffset now, bool enqueue, CancellationToken cancellationToken)
     {

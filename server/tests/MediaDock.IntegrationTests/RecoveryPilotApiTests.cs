@@ -52,7 +52,7 @@ public sealed class RecoveryPilotApiTests
                             Assert.DoesNotContain("1080p", body);
                             if (scenario == "gemini_error") return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                             var result = """{"items":[{"id":"group","queries":[{"title":"Hidden Garden","year":2001}],"reason":"alias"}]}""";
-                            var envelope = JsonSerializer.Serialize(new { candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = result } } } } } });
+                            var envelope = JsonSerializer.Serialize(new { candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = result } } } } }, diagnostic = "fixture-gemini-key fixture-omdb-key" });
                             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(envelope) };
                         }), true, model, key, limits));
             });
@@ -78,9 +78,35 @@ public sealed class RecoveryPilotApiTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"/api/parse-logs/{log.Id}/recovery", null)).StatusCode);
         var response = await WaitForCompletionAsync(host.Client, log.Id);
         Assert.Equal(scenario == "success" ? "proposal" : "needs_review", response.Status);
+        if (scenario == "gemini_error") Assert.Contains("provider_error", response.Reason);
+        if (scenario == "gemini_quota") Assert.Contains("input_exceeds_capacity", response.Reason);
+        if (scenario == "omdb_error") Assert.Contains("OMDb recovery error: http_error", response.Reason);
+        Assert.Equal(scenario == "gemini_quota", response.CanRetry);
         Assert.Equal(scenario == "gemini_quota" ? 0 : 1, geminiCalls);
+        if (scenario == "gemini_quota")
+        {
+            var retry = await host.Client.PostAsync($"/api/parse-logs/{log.Id}/recovery/retry", null);
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+            var retried = await WaitForCompletionAsync(host.Client, log.Id);
+            Assert.Equal("needs_review", retried.Status);
+            Assert.Equal(0, geminiCalls);
+        }
+        else if (scenario != "success")
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsync($"/api/parse-logs/{log.Id}/recovery/retry", null)).StatusCode);
+        }
         Assert.Equal(scenario is "success" or "omdb_error" ? 1 : 0, omdbCalls);
         Assert.Equal(scenario == "gemini_quota" ? 0 : 1, await db.GeminiQuotaReservations.AsNoTracking().CountAsync());
+        var diagnostics = await db.BackgroundJobEvents.AsNoTracking().Where(item => item.JobId == response.JobId && item.EventCode == "recovery_diagnostic").ToListAsync();
+        Assert.NotEmpty(diagnostics);
+        Assert.All(diagnostics, item => { Assert.DoesNotContain("fixture-gemini-key", item.DataJson); Assert.DoesNotContain("fixture-omdb-key", item.DataJson); });
+        if (scenario == "success")
+        {
+            Assert.Contains(diagnostics, item => item.Message.StartsWith("Gemini request"));
+            Assert.Contains(diagnostics, item => item.Message.StartsWith("Gemini response"));
+            Assert.Contains(diagnostics, item => item.Message == "OMDb request");
+            Assert.Contains(diagnostics, item => item.Message == "Metadata result");
+        }
         Assert.Equal(scenario is "success" or "omdb_error" ? 1 : 0, await db.RecoveryOmdbAttemptCounts.AsNoTracking().SumAsync(item => item.Attempts));
         Assert.Empty(await db.TorrentReleases.AsNoTracking().ToListAsync());
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"/api/parse-logs/{log.Id}/recovery", null)).StatusCode);
@@ -172,7 +198,9 @@ public sealed class RecoveryPilotApiTests
         db.RssItemStates.Add(new RssItemProcessingState { SourceId = source.Id, SourceItemKey = "stale", Fingerprint = "manual",
             Disposition = "resolved", UpdatedAt = now });
         await db.SaveChangesAsync();
-        Assert.Equal("unavailable", (await host.Client.GetFromJsonAsync<RecoveryPilotResponse>($"/api/parse-logs/{staleLog.Id}/recovery"))!.Status);
+        var staleResponse = await host.Client.GetFromJsonAsync<RecoveryPilotResponse>($"/api/parse-logs/{staleLog.Id}/recovery");
+        Assert.Equal("unavailable", staleResponse!.Status);
+        Assert.Equal(proposal.JobId, staleResponse.JobId);
         var stale = await host.Client.PostAsJsonAsync($"/api/parse-logs/{staleLog.Id}/imdb-match",
             new ApplyImdbCandidateRequest(proposal.Candidate!.ImdbId!, proposal.OperationId));
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);

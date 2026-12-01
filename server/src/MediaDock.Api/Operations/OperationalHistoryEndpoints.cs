@@ -18,6 +18,10 @@ internal static class OperationalHistoryEndpoints
             Results.Ok(await service.EnqueueAsync(id, token)))
             .RequireAuthorization(AccessPolicies.Administrator);
 
+        app.MapPost("/api/parse-logs/{id:long}/recovery/retry", async (long id, BackgroundJobs.RecoveryPilotService service, CancellationToken token) =>
+            Results.Ok(await service.RetryAsync(id, token)))
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/api/parse-logs", async Task<Ok<PageResponse<ParseLogResponse>>> (
             [AsParameters] ParseLogQuery query,
             IOperationalHistoryApiService service,

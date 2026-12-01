@@ -14,7 +14,7 @@ using Npgsql;
 namespace MediaDock.Api.BackgroundJobs;
 
 public sealed record RecoveryPilotResponse(string Status, string? Reason, Guid? OperationId, long? JobId,
-    string? Query, ImdbCandidateResponse? Candidate);
+    string? Query, ImdbCandidateResponse? Candidate, bool CanRetry = false);
 
 internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider clock, IConfiguration configuration,
     IHostEnvironment environment, GeminiRuntimeConfigurationReader geminiSettings, IOmdbClientFactory omdbFactory,
@@ -60,19 +60,38 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
         return await GetAsync(logId, token);
     }
 
+    public async Task<RecoveryPilotResponse> RetryAsync(long logId, CancellationToken token)
+    {
+        if (!Enabled || LiveEnabled && await LiveSettingsAsync(token) is null)
+            throw new ApiConflictException("Recovery provider settings are unavailable.");
+        if (!await new PostgresRecoveryOperationStore(db).RetryUndispatchedAsync(logId, clock.GetUtcNow(), token))
+            throw new ApiConflictException("This recovery cannot be safely retried.");
+        return await GetAsync(logId, token);
+    }
+
     public async Task<RecoveryPilotResponse> GetAsync(long logId, CancellationToken token)
     {
-        if (!Enabled) return new("unavailable", "Recovery pilot is disabled.", null, null, null, null);
-        if (LiveEnabled && await LiveSettingsAsync(token) is null)
-            return new("unavailable", "Recovery provider settings are incomplete or unavailable.", null, null, null, null);
+        var unavailableReason = !Enabled ? "Recovery pilot is disabled." :
+            LiveEnabled && await LiveSettingsAsync(token) is null ? "Recovery provider settings are incomplete or unavailable." : null;
+        if (unavailableReason is not null)
+        {
+            var previous = await db.RecoveryOperations.AsNoTracking().Where(item => item.OriginalLogId == logId)
+                .OrderByDescending(item => item.CreatedAt).Select(item => new { item.Id, item.BackgroundJobId }).FirstOrDefaultAsync(token);
+            return new("unavailable", unavailableReason, previous?.Id, previous?.BackgroundJobId, null, null);
+        }
         var candidate = await new PostgresRecoveryCandidateSelector(db).GetAsync(logId, token);
-        if (candidate is null) return new("unavailable", "This entry is no longer eligible.", null, null, null, null);
+        if (candidate is null)
+        {
+            var previous = await db.RecoveryOperations.AsNoTracking().Where(item => item.OriginalLogId == logId)
+                .OrderByDescending(item => item.CreatedAt).Select(item => new { item.Id, item.BackgroundJobId }).FirstOrDefaultAsync(token);
+            return new("unavailable", "This entry is no longer eligible.", previous?.Id, previous?.BackgroundJobId, null, null);
+        }
         var fingerprint = PostgresRecoveryOperationStore.Fingerprint(candidate);
         var operation = await db.RecoveryOperations.AsNoTracking().SingleOrDefaultAsync(item => item.EvidenceFingerprint == fingerprint, token);
         if (operation is null) return new("eligible", null, null, null, null, null);
         var job = operation.BackgroundJobId is null ? null : await db.BackgroundJobs.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == operation.BackgroundJobId, token);
-        if (job?.Status == "failed") return new("failed", "The job stopped; it will not be replayed automatically.", operation.Id, job.Id, null, null);
+        if (job?.Status == "failed") return new("failed", $"The job stopped ({job.ErrorCode ?? "unknown_error"}); it will not be replayed automatically.", operation.Id, job.Id, null, null);
         if (job?.Status is "queued" or "running") return new(job.Status, null, operation.Id, job.Id, null, null);
         var query = await db.RecoveryNovelQueries.AsNoTracking().Where(item => item.GroupId == operation.Id && item.Outcome == "found")
             .OrderBy(item => item.Id).FirstOrDefaultAsync(token);
@@ -90,7 +109,42 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
                 "Candidate metadata was verified, but identity is uncertain and requires review.", operation.Id,
                 operation.BackgroundJobId, query.Title, new(metadata.Title, metadata.Year, metadata.ImdbId, metadata.SourceType));
         }
-        return new("needs_review", "No verified candidate was found, or a provider outcome requires review.", operation.Id, operation.BackgroundJobId, null, null);
+        var decision = await db.RecoveryAiDecisions.AsNoTracking()
+            .Where(item => item.OperationId == operation.Id && item.Stage == "recommend")
+            .Select(item => item.DecisionJson).SingleOrDefaultAsync(token);
+        string? error = null;
+        if (decision is not null)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(decision);
+                if (document.RootElement.TryGetProperty("Error", out var value) && value.ValueKind == JsonValueKind.String)
+                    error = value.GetString();
+            }
+            catch (JsonException) { }
+        }
+        string? omdbError = null;
+        if (error is null && await db.RecoveryNovelQueries.AsNoTracking().AnyAsync(item => item.GroupId == operation.Id && item.Outcome == "failed", token))
+        {
+            var detail = await db.BackgroundJobEvents.AsNoTracking().Where(item => item.JobId == operation.BackgroundJobId && item.Message == "Metadata result")
+                .OrderByDescending(item => item.Id).Select(item => item.DataJson).FirstOrDefaultAsync(token);
+            try
+            {
+                using var data = JsonDocument.Parse(detail ?? "{}");
+                if (data.RootElement.TryGetProperty("detail", out var text) && text.ValueKind == JsonValueKind.String)
+                {
+                    using var result = JsonDocument.Parse(text.GetString()!);
+                    if (result.RootElement.TryGetProperty("ErrorCode", out var code) && code.ValueKind == JsonValueKind.String)
+                        omdbError = code.GetString();
+                }
+            }
+            catch (JsonException) { }
+        }
+        return new("needs_review", error is not null ? $"Gemini recovery error: {error}." : omdbError is not null ?
+            $"OMDb recovery error: {omdbError}." : "No verified candidate was found, or a provider outcome requires review.", operation.Id, operation.BackgroundJobId, null, null,
+            job?.Status == "succeeded" && operation.State == "needs_review" && operation.LeaseId is null &&
+            PostgresRecoveryOperationStore.IsRetryableUndispatchedDecision(decision) &&
+            !await db.RecoveryNovelQueries.AsNoTracking().AnyAsync(item => item.GroupId == operation.Id && item.Outcome != "not_found", token));
     }
 
     public async Task<MetadataDetails> GetConfirmedMetadataAsync(long logId, Guid operationId, string imdbId, CancellationToken token)
@@ -137,12 +191,26 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
     {
         logger.LogInformation("AI fix {OperationId}: starting live recovery", operationId);
         var settings = await LiveSettingsAsync(token) ?? throw new InvalidOperationException("Recovery provider settings are unavailable.");
+        var jobId = await db.RecoveryOperations.AsNoTracking().Where(item => item.Id == operationId)
+            .Select(item => item.BackgroundJobId).SingleAsync(token) ?? throw new InvalidOperationException("Recovery job is unavailable.");
+        async Task RecordAsync(string message, string value, CancellationToken cancellationToken)
+        {
+            value = value.Replace("\0", "[NUL]", StringComparison.Ordinal);
+            foreach (var key in new[] { settings.Gemini.ApiKey!, settings.OmdbKey })
+                value = value.Replace(key, "[redacted]", StringComparison.Ordinal)
+                    .Replace(Uri.EscapeDataString(key), "[redacted]", StringComparison.Ordinal)
+                    .Replace(JsonSerializer.Serialize(key)[1..^1], "[redacted]", StringComparison.Ordinal);
+            db.BackgroundJobEvents.Add(new BackgroundJobEvent { JobId = jobId, OccurredAt = clock.GetUtcNow(), Level = "information",
+                EventCode = "recovery_diagnostic", Message = message, DataJson = JsonSerializer.Serialize(new { detail = value }) });
+            await db.SaveChangesAsync(cancellationToken);
+        }
         var limits = new GeminiQuotaLimits(settings.Gemini.RequestsPerMinute!.Value,
             settings.Gemini.InputTokensPerMinute!.Value, settings.Gemini.RequestsPerDay!.Value, 20);
         using var adapter = createGemini(new PostgresGeminiQuotaLimiter(db), clock,
             settings.Model, settings.Gemini.ApiKey!, limits);
+        adapter.Diagnostics = RecordAsync;
         var executor = PostgresRecoveryDeterministicExecutor.CreateWithOmdb(db, clock, omdbFactory, cache, imdbLookup,
-            settings.OmdbKey, settings.OmdbLimit, operationId, logger);
+            settings.OmdbKey, settings.OmdbLimit, operationId, logger, RecordAsync);
         var recommendation = new PostgresRecoveryOfflineRecommendationExecutor(db, clock,
             (_, _) => throw new InvalidOperationException("Candidate context is required."), settings.Model,
             async (candidate, input, cancellationToken) =>
@@ -153,8 +221,10 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
                     candidate.FailureReason, input.TriedQueries, input.PreviousNovelQueryCount);
                 var response = await adapter.RecommendAsync([group], cancellationToken, operationId);
                 logger.LogInformation("AI fix {OperationId}: Gemini recommendation status {Status}", operationId, response.Status);
-                if (response.Status != "ok" || response.Validation?.Items.GetValueOrDefault(input.Id) is not { Error: null } result)
-                    return "{}";
+                await RecordAsync("Gemini recommendation status", JsonSerializer.Serialize(response), cancellationToken);
+                if (response.Status != "ok") return JsonSerializer.Serialize(new { recoveryError = response.Status });
+                if (response.Validation?.Items.GetValueOrDefault(input.Id) is not { Error: null } result)
+                    return JsonSerializer.Serialize(new { recoveryError = "invalid_response" });
                 return JsonSerializer.Serialize(new { items = new[] { new { id = input.Id,
                     queries = result.Queries.Select(query => new { title = query.Title, year = query.Year }), reason = result.Reason } } });
             });
@@ -164,6 +234,7 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
             if (result == RecoveryExecutionResult.AwaitingSelection)
                 result = await recommendation.RunOneAsync(operationId, token);
             logger.LogInformation("AI fix {OperationId}: step {Step} result {Result}", operationId, index + 1, result);
+            await RecordAsync($"Recovery step {index + 1}", result.ToString(), token);
             if (result != RecoveryExecutionResult.Progressed) return result.ToString();
         }
         return "limit_reached";

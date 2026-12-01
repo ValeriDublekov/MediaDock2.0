@@ -536,6 +536,10 @@ export function startParseLogRecovery(id: number, fetcher?: typeof fetch) {
   return requestJson<RecoveryPilot>(`/parse-logs/${id}/recovery`, { method: 'POST' }, fetcher)
 }
 
+export function retryParseLogRecovery(id: number, fetcher?: typeof fetch) {
+  return requestJson<RecoveryPilot>(`/parse-logs/${id}/recovery/retry`, { method: 'POST' }, fetcher)
+}
+
 export function searchParseLogImdbCandidates(id: number, title: string, page = 1, fetcher?: typeof fetch) {
   return requestJson<ImdbCandidateSearch>(withQuery(`/parse-logs/${id}/imdb-candidates`, { page }), {
     method: 'POST',

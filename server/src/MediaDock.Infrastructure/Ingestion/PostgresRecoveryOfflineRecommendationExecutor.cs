@@ -1,6 +1,7 @@
 using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace MediaDock.Infrastructure.Ingestion;
 
@@ -50,7 +51,22 @@ public sealed class PostgresRecoveryOfflineRecommendationExecutor(
             return await FinishAsync(operations, lease, "superseded", RecoveryExecutionResult.Superseded, cancellationToken);
         }
 
-        if (!await decisions.CompleteRecommendationAsync(lease, response, input, timeProvider.GetUtcNow(), cancellationToken))
+        string? providerError = null;
+        if (recommendWithCandidate is not null)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(response);
+                if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                    document.RootElement.TryGetProperty("recoveryError", out var error) && error.ValueKind == JsonValueKind.String)
+                    providerError = error.GetString();
+            }
+            catch (JsonException) { }
+        }
+        var completed = providerError is null
+            ? await decisions.CompleteRecommendationAsync(lease, response, input, timeProvider.GetUtcNow(), cancellationToken)
+            : await decisions.CompleteRecommendationErrorAsync(lease, providerError, timeProvider.GetUtcNow(), cancellationToken);
+        if (!completed)
         {
             return RecoveryExecutionResult.LeaseLost;
         }

@@ -23,6 +23,7 @@ public sealed class OmdbClient : IOmdbClient
     private readonly TimeProvider _timeProvider;
     private readonly Guid? _recoveryOperationId;
     private readonly ILogger<OmdbClient>? _logger;
+    public Func<string, string, CancellationToken, Task>? RecoveryDiagnostics { get; set; }
 
     public OmdbClient(
         HttpClient httpClient,
@@ -223,12 +224,16 @@ public sealed class OmdbClient : IOmdbClient
         {
             if (_recoveryOperationId is not null)
                 _logger?.LogInformation("AI fix {OperationId}: GET www.omdbapi.com lookup {Request}", _recoveryOperationId, recoveryRequest);
+            if (RecoveryDiagnostics is not null)
+                await RecoveryDiagnostics("OMDb request", recoveryRequest ?? "{}", cancellationToken);
             using var response = await _httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeoutSource.Token);
             if (_recoveryOperationId is not null)
                 _logger?.LogInformation("AI fix {OperationId}: OMDb HTTP {StatusCode}", _recoveryOperationId, (int)response.StatusCode);
+            if (RecoveryDiagnostics is not null)
+                await RecoveryDiagnostics("OMDb HTTP response", ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture), cancellationToken);
             if ((int)response.StatusCode is < 200 or >= 300)
             {
                 var errorBody = await ReadBoundedAsync(response.Content, timeoutSource.Token);

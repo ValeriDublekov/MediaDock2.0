@@ -63,6 +63,13 @@ public sealed class PostgresRecoveryAiDecisionStore(MediaDockDbContext dbContext
             result is { Queries.Count: > 0 } ? "planned" : "needs_review", now, cancellationToken);
     }
 
+    public Task<bool> CompleteRecommendationErrorAsync(RecoveryOperationLease lease, string error,
+        DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        if (!IsToken(error)) throw new ArgumentException("Invalid recovery error.", nameof(error));
+        return CompleteAsync(lease, "recommend", new { Error = error }, "needs_review", now, cancellationToken);
+    }
+
     public Task<bool> CompleteSelectionAsync(RecoveryOperationLease lease, string stage, string json,
         RecoverySelectionInput input, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
