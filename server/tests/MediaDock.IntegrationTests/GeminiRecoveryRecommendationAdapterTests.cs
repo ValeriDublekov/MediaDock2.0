@@ -196,6 +196,8 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
         Assert.Equal(1, handler.Calls);
         var unsafeGroups = new[] { groups[0] with { Aliases = ["https://example.test/secret"] } };
         Assert.Equal("invalid_input", (await adapter.RecommendAsync(unsafeGroups)).Status);
+        var unsafeContext = new[] { groups[0] with { ReleaseContext = "Title passkey=fixture" } };
+        Assert.Equal("invalid_input", (await adapter.RecommendAsync(unsafeContext)).Status);
     }
 
     private sealed class FixtureHandler : HttpMessageHandler

@@ -5,6 +5,30 @@ namespace MediaDock.UnitTests;
 public sealed class RecoveryQueryPlannerTests
 {
     [Fact]
+    public void ReleaseContextPreservesUnicodeAndReleaseDetailsButRemovesUrls()
+    {
+        var context = RecoveryQueryPlanner.SanitizeReleaseContext("Квазимодо / Quasimodo, l'âme de Paris [2026, Франция, WEB-DL 1080p] https://example.test/private?passkey=fixture");
+
+        Assert.Equal("Квазимодо / Quasimodo, l'âme de Paris [2026, Франция, WEB-DL 1080p]", context);
+    }
+
+    [Theory]
+    [InlineData("Title [2026] passkey=fixture")]
+    [InlineData("Title [2026] user@example.test")]
+    [InlineData("Title [2026] token=fixture")]
+    [InlineData("Title [2026]\nsecret")]
+    public void UnsafeReleaseContextIsNotSent(string rawTitle)
+    {
+        Assert.Null(RecoveryQueryPlanner.SanitizeReleaseContext(rawTitle));
+    }
+
+    [Fact]
+    public void OversizedReleaseContextIsNotSent()
+    {
+        Assert.Null(RecoveryQueryPlanner.SanitizeReleaseContext(new string('x', 2049)));
+    }
+
+    [Fact]
     public void PlansUnusedExplicitAliasesWithoutChangingProviderSpelling()
     {
         var queries = RecoveryQueryPlanner.PlanExplicitAliases(

@@ -49,7 +49,12 @@ public sealed class RecoveryPilotApiTests
                             Interlocked.Increment(ref geminiCalls);
                             var body = await request.Content!.ReadAsStringAsync();
                             Assert.DoesNotContain("example.test", body);
-                            Assert.DoesNotContain("1080p", body);
+                            using var requestBody = JsonDocument.Parse(body);
+                            using var requestData = JsonDocument.Parse(requestBody.RootElement.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("text").GetString()!);
+                            var item = requestData.RootElement.GetProperty("items")[0];
+                            Assert.Equal("Квазимодо, душа Парижа / Quasimodo, l'âme de Paris (Жан-Франсуа Рише / Jean-François Richet) [2026, Франция, драма, WEB-DL 1080p]", item.GetProperty("releaseContext").GetString());
+                            Assert.Equal("Quasimodo, l'âme de Paris", item.GetProperty("aliases")[1].GetString());
+                            Assert.Contains(item.GetProperty("tried").EnumerateArray(), query => query.GetProperty("title").GetString() == "Quasimodo, l'âme de Paris");
                             if (scenario == "gemini_error") return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                             var result = """{"items":[{"id":"group","queries":[{"title":"Hidden Garden","year":2001}],"reason":"alias"}]}""";
                             var envelope = JsonSerializer.Serialize(new { candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = result } } } } }, diagnostic = "fixture-gemini-key fixture-omdb-key" });
@@ -60,9 +65,9 @@ public sealed class RecoveryPilotApiTests
         var source = new Source { StableKey = "live-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed", IsEnabled = false };
         db.Sources.Add(source);
         await db.SaveChangesAsync();
-        var log = new ParseLog { SourceId = source.Id, SourceItemKey = "item", RawTitle = "First Name / Second Name [2001] [1080p] https://example.test/private",
-            FeedName = "Movies", TorrentUrl = "https://example.test/torrent", ProcessedAt = DateTimeOffset.UtcNow, ParsedYear = 2001,
-            LookupTitles = ["First Name", "Second Name"], RetryState = "terminal", IgnoreReason = "metadata_not_found",
+        var log = new ParseLog { SourceId = source.Id, SourceItemKey = "item", RawTitle = "Квазимодо, душа Парижа / Quasimodo, l'âme de Paris (Жан-Франсуа Рише / Jean-François Richet) [2026, Франция, драма, WEB-DL 1080p] https://example.test/private",
+            FeedName = "Movies", TorrentUrl = "https://example.test/torrent", ProcessedAt = DateTimeOffset.UtcNow, ParsedYear = 2026,
+            LookupTitles = ["Квазимодо, душа Парижа", "Quasimodo, l'âme de Paris"], RetryState = "terminal", IgnoreReason = "metadata_not_found",
             OmdbStatus = "confirmed_not_found", EventKind = "ingestion" };
         db.ParseLogs.Add(log);
         await db.SaveChangesAsync();
@@ -97,6 +102,7 @@ public sealed class RecoveryPilotApiTests
         }
         Assert.Equal(scenario is "success" or "omdb_error" ? 1 : 0, omdbCalls);
         Assert.Equal(scenario == "gemini_quota" ? 0 : 1, await db.GeminiQuotaReservations.AsNoTracking().CountAsync());
+        Assert.Equal("v2", await db.RecoveryAiDecisions.AsNoTracking().Select(item => item.ContractVersion).SingleAsync());
         var diagnostics = await db.BackgroundJobEvents.AsNoTracking().Where(item => item.JobId == response.JobId && item.EventCode == "recovery_diagnostic").ToListAsync();
         Assert.NotEmpty(diagnostics);
         Assert.All(diagnostics, item => { Assert.DoesNotContain("fixture-gemini-key", item.DataJson); Assert.DoesNotContain("fixture-omdb-key", item.DataJson); });

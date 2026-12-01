@@ -217,8 +217,9 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
             {
                 var aliases = RutrackerTitleParser.ExtractRecoveryCandidates(candidate.RawTitle, candidate.FeedType)
                     .Select(item => item.Title).Take(8).ToArray();
+                var context = RecoveryQueryPlanner.SanitizeReleaseContext(candidate.RawTitle);
                 var group = new GeminiRecoveryGroup(input.Id, aliases, candidate.FeedType, candidate.ParsedYear,
-                    candidate.FailureReason, input.TriedQueries, input.PreviousNovelQueryCount);
+                    candidate.FailureReason, input.TriedQueries, input.PreviousNovelQueryCount, context);
                 var response = await adapter.RecommendAsync([group], cancellationToken, operationId);
                 logger.LogInformation("AI fix {OperationId}: Gemini recommendation status {Status}", operationId, response.Status);
                 await RecordAsync("Gemini recommendation status", JsonSerializer.Serialize(response), cancellationToken);
@@ -227,7 +228,7 @@ internal sealed class RecoveryPilotService(MediaDockDbContext db, TimeProvider c
                     return JsonSerializer.Serialize(new { recoveryError = "invalid_response" });
                 return JsonSerializer.Serialize(new { items = new[] { new { id = input.Id,
                     queries = result.Queries.Select(query => new { title = query.Title, year = query.Year }), reason = result.Reason } } });
-            });
+            }, "v2");
         for (var index = 0; index < 8; index++)
         {
             var result = await executor.RunOneAsync(operationId, token);

@@ -9,7 +9,8 @@ public sealed class PostgresRecoveryOfflineRecommendationExecutor(
     MediaDockDbContext dbContext, TimeProvider timeProvider,
     Func<RecoveryRecommendationInput, CancellationToken, Task<string>> recommend,
     string model = "offline-fixture",
-    Func<RecoveryCandidate, RecoveryRecommendationInput, CancellationToken, Task<string>>? recommendWithCandidate = null)
+    Func<RecoveryCandidate, RecoveryRecommendationInput, CancellationToken, Task<string>>? recommendWithCandidate = null,
+    string contractVersion = "v1")
 {
     public async Task<RecoveryExecutionResult> RunOneAsync(Guid operationId, CancellationToken cancellationToken = default)
     {
@@ -32,7 +33,7 @@ public sealed class PostgresRecoveryOfflineRecommendationExecutor(
             return await FinishAsync(operations, lease, "needs_review", RecoveryExecutionResult.NeedsReview, cancellationToken);
         }
 
-        var reservation = await decisions.TryReserveAsync(lease, "recommend", model, "v1",
+        var reservation = await decisions.TryReserveAsync(lease, "recommend", model, contractVersion,
             timeProvider.GetUtcNow(), cancellationToken);
         if (reservation == RecoveryAiReservation.LeaseLost) return RecoveryExecutionResult.LeaseLost;
         if (reservation != RecoveryAiReservation.Reserved)
