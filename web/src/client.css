@@ -530,7 +530,7 @@ button:disabled { cursor: not-allowed; }
 .tile-heading { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .tile-title { display: block; min-width: 0; flex: 1; border: 0; padding: 0; color: #f5f3ed; background: transparent; font-family: "Bahnschrift", "Trebuchet MS", sans-serif; font-size: 17px; font-weight: 700; line-height: 1.22; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .tile-title:hover { color: #f0bd62; }
-.tile-year { flex: 0 0 auto; border: 1px solid #555d58; border-radius: 3px; padding: 2px 6px; color: #e0e4de; background: #303633; font-size: 10px; font-variant-numeric: tabular-nums; }
+.tile-year { display: inline-flex; min-width: 46px; min-height: 25px; flex: 0 0 auto; align-items: center; justify-content: center; border: 1px solid #c38b2b; border-radius: 3px; padding: 3px 8px; color: #ffe2a3; background: #40331d; font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .tile-genres { color: #c2cbc5; font-size: 12px; line-height: 1.4; }
 .tile-genres { display: flex; min-height: 0; flex-wrap: wrap; gap: 5px; color: #b9c2bc; }
 .tile-genres:empty { display: none; }

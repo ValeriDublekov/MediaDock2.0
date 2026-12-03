@@ -130,12 +130,18 @@
 :root:is([data-color-theme="noir-gold"], [data-color-theme="carbon-cinema"]) .main-shell :where(
   .breadcrumb, .breadcrumb-separator, .breadcrumb-current, .auth-summary, .auth-email,
   .auth-unavailable, .page-description, .result-count, .field label, .field-label,
-  .section-caption, .subtle-line, .type-label, .tile-year, .tile-meta, .data-table th,
+  .section-caption, .subtle-line, .type-label, .tile-meta, .data-table th,
   .pagination, .recommendation-weight-total, .detail-summary-meta, .movie-detail-genres,
   .movie-detail-inline-facts dt, .movie-awards-empty, .movie-award-record-meta,
   .movie-award-detail, .movie-award-name, .feedback-copy p, .auth-recovery-help
 ) {
   color: var(--theme-muted) !important;
+}
+
+:root:is([data-color-theme="noir-gold"], [data-color-theme="carbon-cinema"]) .main-shell .tile-year {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent) !important;
+  background: var(--theme-warning-bg);
 }
 
 :root:is([data-color-theme="noir-gold"], [data-color-theme="carbon-cinema"]) .main-shell :where(
