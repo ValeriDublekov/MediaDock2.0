@@ -95,6 +95,7 @@ run_logged dotnet-unit docker run --rm \
     --env NUGET_PACKAGES=/tmp/nuget-packages \
     --mount "type=bind,source=$SERVER_ROOT,target=/workspace/server" \
     --mount "type=bind,source=$TEMP_DIR/nuget,target=/tmp/nuget-packages" \
+    --mount "type=bind,source=$TEMP_DIR/test-tmp,target=/workspace/.test-tmp" \
     --workdir /workspace/server \
     "$DOTNET_SDK_IMAGE" \
     dotnet test tests/MediaDock.UnitTests/MediaDock.UnitTests.csproj --configuration Release
