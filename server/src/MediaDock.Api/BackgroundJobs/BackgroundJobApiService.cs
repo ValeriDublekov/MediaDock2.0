@@ -38,7 +38,8 @@ internal sealed class BackgroundJobApiService(
                 job.ErrorCode,
                 job.ResultSummary,
                 job.ScanRunId,
-                job.InputFileName))
+                job.InputFileName,
+                job.InputJson))
             .FirstOrDefaultAsync(cancellationToken);
         return job is null ? null : ToResponse(job);
     }
@@ -61,7 +62,8 @@ internal sealed class BackgroundJobApiService(
                 job.ErrorCode,
                 job.ResultSummary,
                 job.ScanRunId,
-                job.InputFileName))
+                job.InputFileName,
+                job.InputJson))
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new ApiNotFoundException("Background job not found.");
         return ToResponse(job);
@@ -71,6 +73,17 @@ internal sealed class BackgroundJobApiService(
     {
         var job = await dbContext.BackgroundJobs.AsNoTracking()
             .Where(item => item.JobType == "imdb_rating_refresh")
+            .OrderByDescending(item => item.Status == "queued" || item.Status == "running")
+            .ThenByDescending(item => item.EnqueuedAt)
+            .ThenByDescending(item => item.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return job is null ? null : ToResponse(job);
+    }
+
+    public async Task<BackgroundJobResponse?> GetLatestImdbDatasetImportAsync(CancellationToken cancellationToken)
+    {
+        var job = await dbContext.BackgroundJobs.AsNoTracking()
+            .Where(item => item.JobType == "imdb_dataset_import")
             .OrderByDescending(item => item.Status == "queued" || item.Status == "running")
             .ThenByDescending(item => item.EnqueuedAt)
             .ThenByDescending(item => item.Id)
@@ -502,6 +515,59 @@ internal sealed class BackgroundJobApiService(
         }
     }
 
+    public async Task<EnqueuedBackgroundJob> EnqueueImdbDatasetImportAsync(
+        ImdbDatasetImportRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.FromYear > request.ToYear)
+        {
+            throw ValidationError("toYear", "To year must be greater than or equal to from year.");
+        }
+
+        var active = await dbContext.BackgroundJobs.AsNoTracking()
+            .Where(job => job.JobType == "imdb_dataset_import" && (job.Status == "queued" || job.Status == "running"))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is not null)
+        {
+            return new EnqueuedBackgroundJob(ToResponse(active), false);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var job = new BackgroundJob
+        {
+            JobType = "imdb_dataset_import",
+            Trigger = "manual",
+            Status = "queued",
+            EnqueuedAt = now,
+            CurrentStage = "queued",
+            InputJson = JsonSerializer.Serialize(request, JsonSerializerOptions.Web)
+        };
+        job.Events.Add(new BackgroundJobEvent
+        {
+            OccurredAt = now,
+            Level = "information",
+            EventCode = "job_queued",
+            Message = "IMDb dataset import queued."
+        });
+        dbContext.BackgroundJobs.Add(job);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return new EnqueuedBackgroundJob(ToResponse(job), true);
+        }
+        catch (DbUpdateException exception) when (IsActiveImdbDatasetImportConflict(exception))
+        {
+            dbContext.ChangeTracker.Clear();
+            var existing = await dbContext.BackgroundJobs.AsNoTracking()
+                .Where(item => item.JobType == "imdb_dataset_import")
+                .OrderByDescending(item => item.Status == "queued" || item.Status == "running")
+                .ThenByDescending(item => item.EnqueuedAt)
+                .ThenByDescending(item => item.Id)
+                .FirstAsync(cancellationToken);
+            return new EnqueuedBackgroundJob(ToResponse(existing), false);
+        }
+    }
+
     public async Task<BackgroundJobResponse?> EnqueueImdbCatalogEnrichmentAsync(
         string trigger,
         CancellationToken cancellationToken)
@@ -589,7 +655,8 @@ internal sealed class BackgroundJobApiService(
         job.ErrorCode,
         ParseJson(job.ResultSummary),
         job.ScanRunId,
-        job.InputFileName);
+        job.InputFileName,
+        ParseJson(job.InputJson));
 
     private static BackgroundJobResponse ToResponse(BackgroundJob job) => new(
         job.Id,
@@ -605,7 +672,8 @@ internal sealed class BackgroundJobApiService(
         job.ErrorCode,
         ParseJson(job.ResultSummary),
         job.ScanRunId,
-        job.InputFileName);
+        job.InputFileName,
+        ParseJson(job.InputJson));
 
     private sealed record BackgroundJobStatusProjection(
         long Id,
@@ -621,7 +689,8 @@ internal sealed class BackgroundJobApiService(
         string? ErrorCode,
         string? ResultSummary,
         long? ScanRunId,
-        string? InputFileName);
+        string? InputFileName,
+        string? InputJson);
 
     private static JsonElement? ParseJson(string? value)
     {
@@ -680,6 +749,13 @@ internal sealed class BackgroundJobApiService(
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: "ux_background_jobs_active_imdb_rating_refresh"
+        };
+
+    private static bool IsActiveImdbDatasetImportConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "ux_background_jobs_active_imdb_dataset_import"
         };
 
 }

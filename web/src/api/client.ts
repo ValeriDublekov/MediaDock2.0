@@ -13,6 +13,7 @@ import type {
   BackgroundJob,
   BackgroundJobAccepted,
   BackgroundJobEvents,
+  ImdbDatasetImportInput,
   DeploymentActionResult,
   DeploymentStatus,
   FavoriteTitle,
@@ -623,6 +624,14 @@ export function enqueueImdbRatingRefresh(fetcher?: typeof fetch) {
 
 export function getLatestImdbRatingRefresh(fetcher?: typeof fetch) {
   return requestJson<BackgroundJob | null>('/background-jobs/imdb-rating-refresh/latest', {}, fetcher)
+}
+
+export function enqueueImdbDatasetImport(input: ImdbDatasetImportInput, fetcher?: typeof fetch) {
+  return requestJson<BackgroundJobAccepted>('/background-jobs/imdb-dataset-import', { method: 'POST', body: JSON.stringify(input) }, fetcher)
+}
+
+export function getLatestImdbDatasetImport(fetcher?: typeof fetch) {
+  return requestJson<BackgroundJob | null>('/background-jobs/imdb-dataset-import/latest', {}, fetcher)
 }
 
 export function getGoldenGlobeFilms(query: GoldenGlobeCatalogQuery, fetcher?: typeof fetch) {

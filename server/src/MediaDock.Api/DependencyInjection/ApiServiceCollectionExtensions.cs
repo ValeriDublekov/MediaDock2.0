@@ -1,4 +1,6 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using MediaDock.Api.Administration;
 using MediaDock.Api.Awards;
 using MediaDock.Api.Authentication;
@@ -23,6 +25,7 @@ using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 
 namespace MediaDock.Api.DependencyInjection;
 
@@ -52,9 +55,22 @@ public static class ApiServiceCollectionExtensions
 		services.AddHostedService<FavoriteNotificationWorker>();
 		services.AddScoped<GoldenGlobeDatasetImporter>();
 		services.AddScoped<ImdbTitleDatasetImporter>();
+		services.AddScoped<ImdbDatasetCatalogImporter>();
 		services.AddScoped<ImdbRatingSnapshotParser>();
 		services.AddHttpClient<ImdbRatingRefreshService>(client =>
 			client.Timeout = TimeSpan.FromMinutes(10));
+		services.AddScoped<ImdbDatasetSnapshotParser>();
+		services.AddSingleton(provider =>
+		{
+			var settings = provider.GetRequiredService<IConfiguration>();
+			var database = new NpgsqlConnectionStringBuilder(settings.GetConnectionString("MediaDock"));
+			var identity = $"{database.Host}:{database.Port}/{database.Database}";
+			var suffix = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16];
+			return new ImdbDatasetSnapshotOptions(settings["BackgroundJobs:ImdbDatasetStagingDirectory"]
+				?? Path.Combine(Path.GetTempPath(), $"mediadock-imdb-dataset-{suffix}"));
+		});
+		services.AddHttpClient<ImdbDatasetSnapshotService>(client =>
+			client.Timeout = Timeout.InfiniteTimeSpan);
 		services.AddScoped<BackgroundJobApiService>();
 		services.AddScoped<BackgroundJobScheduler>();
 		services.AddScoped<RecoveryPilotService>();
@@ -68,6 +84,7 @@ public static class ApiServiceCollectionExtensions
 		services.AddKeyedScoped<IBackgroundJobHandler, GoldenGlobeImportBackgroundJobHandler>("golden_globe_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbTitleImportBackgroundJobHandler>("imdb_title_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbRatingRefreshBackgroundJobHandler>("imdb_rating_refresh");
+		services.AddKeyedScoped<IBackgroundJobHandler, ImdbDatasetImportBackgroundJobHandler>("imdb_dataset_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, OscarEnrichmentBackgroundJobHandler>("oscar_enrichment");
 		services.AddKeyedScoped<IBackgroundJobHandler, GoldenGlobeEnrichmentBackgroundJobHandler>("golden_globe_enrichment");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbTitleEnrichmentBackgroundJobHandler>("imdb_title_enrichment");

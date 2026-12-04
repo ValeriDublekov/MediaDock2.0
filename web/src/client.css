@@ -838,6 +838,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid #ad593a; outline-offs
 .state-pill.is-partial { border-color: #dfc18a; color: #76551e; background: #fbf2df; }
 .state-pill.is-failed { border-color: #e5b5a3; color: #a64e35; background: #fff4ef; }
 .ingestion-upload { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 0.32fr) auto; align-items: end; gap: 12px; border-top: 1px solid #d4ded5; padding: 15px 2px 5px; }
+.imdb-dataset-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.imdb-dataset-form .form-actions { grid-column: span 3; }
+.imdb-dataset-mode { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 
 @media (max-width: 560px) {
   .imdb-candidate-list li { grid-template-columns: minmax(0, 1fr); gap: 9px; }
@@ -866,6 +869,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #ad593a; outline-offs
 
 @media (max-width: 620px) {
   .ingestion-upload { grid-template-columns: minmax(0, 1fr); }
+  .imdb-dataset-form .form-actions { grid-column: 1; }
   .ingestion-upload .form-error { grid-column: 1; }
   .background-job-events li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .background-job-events small { grid-column: 1; }

@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text.Json;
 using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.Ingestion;
+using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -69,6 +70,7 @@ internal sealed class BackgroundJobDispatcher(
         {
             if (!_recoveredInterruptedJobs)
             {
+                services.GetRequiredService<ImdbDatasetSnapshotService>().RemoveAbandonedFiles();
                 await RecoverInterruptedJobsAsync(dbContext, stoppingToken);
                 _recoveredInterruptedJobs = true;
             }
@@ -100,6 +102,8 @@ internal sealed class BackgroundJobDispatcher(
         var now = timeProvider.GetUtcNow();
         foreach (var job in interruptedJobs)
         {
+            if (job.JobType == "imdb_dataset_import")
+                job.ResultSummary = JsonSerializer.Serialize(new { stage = job.CurrentStage, error = "The previous API process stopped before the IMDb dataset import completed. Start a new job to retry." });
             job.Status = "failed";
             job.FinishedAt = now;
             job.ErrorCode = "interrupted";
@@ -191,7 +195,7 @@ internal sealed class BackgroundJobDispatcher(
                 job,
                 result.Status,
                 result.Summary,
-                null,
+                result.ErrorCode,
                 CancellationToken.None);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -201,13 +205,18 @@ internal sealed class BackgroundJobDispatcher(
                 dbContext,
                 job,
                 "failed",
-                null,
+                job.JobType == "imdb_dataset_import"
+                    ? new { stage = job.CurrentStage, error = "The IMDb dataset import was interrupted during API shutdown. Start a new job to retry." }
+                    : null,
                 "interrupted",
                 CancellationToken.None);
         }
         catch (Exception exception)
         {
-            var errorCode = exception is InvalidDataException ? "invalid_dataset" : "operation_failed";
+            var errorCode = job.JobType == "imdb_dataset_import" && job.CurrentStage is "imdb_dataset_apply" or "imdb_dataset_compare"
+                && exception is DbException or DbUpdateException
+                ? job.CurrentStage == "imdb_dataset_compare" ? "database_read_failed" : "database_write_failed"
+                : exception is InvalidDataException ? "invalid_dataset" : "operation_failed";
             var failureType = job.JobType == "imdb_rating_refresh"
                 ? GetImdbRatingRefreshFailureType(exception)
                 : null;
@@ -260,6 +269,7 @@ internal sealed class BackgroundJobDispatcher(
             var job = await dbContext.BackgroundJobs.SingleOrDefaultAsync(item => item.Id == jobId);
             if (job is null || job.Status is not ("queued" or "running")) return;
             var now = timeProvider.GetUtcNow();
+            var failedStage = job.CurrentStage;
             job.Status = "failed";
             job.FinishedAt = now;
             job.CurrentStage = "failed";
@@ -267,6 +277,13 @@ internal sealed class BackgroundJobDispatcher(
             job.ProgressUpdatedAt = now;
             job.ResultSummary = job.JobType == "imdb_title_enrichment"
                 ? null
+                : job.JobType == "imdb_dataset_import"
+                ? JsonSerializer.Serialize(new { stage = failedStage, error = errorCode switch
+                    {
+                        "database_write_failed" => "IMDb dataset catalog application failed; no inserts were reported. Check the server logs for details.",
+                        "database_read_failed" => "IMDb dataset catalog comparison failed. Check the server logs for details.",
+                        _ => "IMDb dataset import failed. Check the server logs for details."
+                    } })
                 : job.JobType == "imdb_rating_refresh"
                 ? JsonSerializer.Serialize(new
                 {

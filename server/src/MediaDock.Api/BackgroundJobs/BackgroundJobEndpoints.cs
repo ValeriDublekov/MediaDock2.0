@@ -229,6 +229,47 @@ internal static class BackgroundJobEndpoints
             .Produces<BackgroundJobResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status204NoContent);
 
+        app.MapPost("/api/background-jobs/imdb-dataset-import", async (
+            ImdbDatasetImportRequest request,
+            BackgroundJobApiService service,
+            CancellationToken token) =>
+        {
+            var result = await service.EnqueueImdbDatasetImportAsync(request, token);
+            if (!result.Accepted)
+            {
+                var problem = new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "An IMDb dataset import is already queued or running.",
+                    Detail = "Wait for the active IMDb dataset import to finish before requesting another."
+                };
+                problem.Extensions["activeJobId"] = result.Job.Id;
+                problem.Extensions["activeJobStatusUrl"] = $"/api/background-jobs/{result.Job.Id}";
+                return Results.Conflict(problem);
+            }
+
+            var statusUrl = $"/api/background-jobs/{result.Job.Id}";
+            return Results.Accepted(statusUrl, new BackgroundJobAcceptedResponse(result.Job.Id, result.Job.Status, statusUrl));
+        })
+            .WithName("EnqueueImdbDatasetImport")
+            .WithSummary("Queue a manual IMDb dataset import or dry run.")
+            .RequireAuthorization(AccessPolicies.Administrator)
+            .Produces<BackgroundJobAcceptedResponse>(StatusCodes.Status202Accepted)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        app.MapGet("/api/background-jobs/imdb-dataset-import/latest", async (
+            BackgroundJobApiService service, CancellationToken token) =>
+        {
+            var job = await service.GetLatestImdbDatasetImportAsync(token);
+            return job is null ? Results.NoContent() : Results.Ok(job);
+        })
+            .WithName("GetLatestImdbDatasetImport")
+            .WithSummary("Get the active or most recent IMDb dataset import.")
+            .RequireAuthorization(AccessPolicies.Administrator)
+            .Produces<BackgroundJobResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status204NoContent);
+
         app.MapGet("/api/background-jobs/{id:long}", async (
             long id,
             BackgroundJobApiService service,

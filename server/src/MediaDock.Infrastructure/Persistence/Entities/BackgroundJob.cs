@@ -17,6 +17,7 @@ public sealed class BackgroundJob
     public DateTimeOffset? ProgressUpdatedAt { get; set; }
     public string? ErrorCode { get; set; }
     public string? ResultSummary { get; set; }
+    public string? InputJson { get; set; }
     public string? InputFileName { get; set; }
     public string? InputContentType { get; set; }
     public byte[]? InputBytes { get; set; }

@@ -790,9 +790,17 @@ export interface DeploymentActionResult {
 
 export type BackgroundJobStatus = 'queued' | 'running' | 'succeeded' | 'partial' | 'failed'
 
+export interface ImdbDatasetImportInput {
+  fromYear: number
+  toYear: number
+  minimumRating: number
+  minimumVotes: number
+  dryRun: boolean
+}
+
 export interface BackgroundJob {
   id: number
-  jobType: 'rss_scan' | 'oscar_import' | 'golden_globe_import' | 'imdb_title_import' | 'oscar_enrichment' | 'golden_globe_enrichment' | 'golden_globe_manual_refresh' | 'imdb_title_enrichment' | 'imdb_catalog_enrichment' | 'imdb_rating_refresh'
+  jobType: 'rss_scan' | 'oscar_import' | 'golden_globe_import' | 'imdb_title_import' | 'oscar_enrichment' | 'golden_globe_enrichment' | 'golden_globe_manual_refresh' | 'imdb_title_enrichment' | 'imdb_catalog_enrichment' | 'imdb_rating_refresh' | 'imdb_dataset_import'
   trigger: 'manual' | 'schedule'
   status: BackgroundJobStatus
   enqueuedAt: string
@@ -805,6 +813,7 @@ export interface BackgroundJob {
   resultSummary: Record<string, unknown> | null
   scanRunId: number | null
   inputFileName: string | null
+  input?: ImdbDatasetImportInput | null
 }
 
 export interface BackgroundJobAccepted {

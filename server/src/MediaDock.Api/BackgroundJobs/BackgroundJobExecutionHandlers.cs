@@ -33,7 +33,51 @@ internal interface IBackgroundJobHandler
         CancellationToken cancellationToken);
 }
 
-internal sealed record BackgroundJobExecutionResult(string Status, object? Summary = null);
+internal sealed record BackgroundJobExecutionResult(string Status, object? Summary = null, string? ErrorCode = null);
+
+internal sealed class ImdbDatasetImportBackgroundJobHandler(
+    ImdbDatasetSnapshotService snapshots,
+    ImdbDatasetCatalogImporter importer,
+    ILogger<ImdbDatasetImportBackgroundJobHandler> logger) : IBackgroundJobHandler
+{
+    public async Task<BackgroundJobExecutionResult> ExecuteAsync(
+        BackgroundJobExecutionContext context,
+        CancellationToken cancellationToken)
+    {
+        var request = JsonSerializer.Deserialize<ImdbDatasetImportRequest>(context.Job.InputJson!, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("IMDb dataset import request is unavailable.");
+        var filters = new ImdbDatasetFilters(request.FromYear!.Value, request.ToYear!.Value,
+            request.MinimumRating!.Value, request.MinimumVotes!.Value);
+        var dataset = "ratings";
+        try
+        {
+            await using var staged = await snapshots.StageAsync(context.Job.Id, filters, async (stage, token) =>
+            {
+                dataset = stage;
+                await context.SetStageAsync($"imdb_dataset_{stage}", $"Downloading and validating IMDb {stage}.", token);
+            }, cancellationToken);
+            await context.SetStageAsync(request.DryRun!.Value ? "imdb_dataset_compare" : "imdb_dataset_apply", request.DryRun.Value
+                ? "Comparing IMDb candidates with the catalog."
+                : "Importing IMDb candidates into the catalog.", cancellationToken);
+            var result = await importer.ApplyAsync(staged.Path, request.DryRun.Value, cancellationToken);
+            return new BackgroundJobExecutionResult("succeeded", new { staging = staged.Result, catalog = result });
+        }
+        catch (Exception exception) when (context.Job.CurrentStage is "imdb_dataset_ratings" or "imdb_dataset_basics"
+            && exception is InvalidDataException or ImdbDatasetLimitException or HttpRequestException or TimeoutException)
+        {
+            logger.LogWarning(exception, "IMDb dataset job {JobId} failed while processing {Dataset}.", context.Job.Id, dataset);
+            var code = exception switch
+            {
+                ImdbDatasetLimitException => "dataset_limit",
+                InvalidDataException => "invalid_dataset",
+                HttpRequestException => "download_failed",
+                _ => "timeout"
+            };
+            var detail = exception.Message.Length > 300 ? exception.Message[..300] : exception.Message;
+            return new BackgroundJobExecutionResult("failed", new { error = detail, dataset, stage = context.Job.CurrentStage }, code);
+        }
+    }
+}
 
 internal sealed class RecoveryPilotBackgroundJobHandler(RecoveryPilotService recovery) : IBackgroundJobHandler
 {

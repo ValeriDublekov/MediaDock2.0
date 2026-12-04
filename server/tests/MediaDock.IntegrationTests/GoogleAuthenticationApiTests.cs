@@ -329,6 +329,16 @@ public sealed class GoogleAuthenticationApiTests
         using var trigger = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Forbidden, trigger.StatusCode);
 
+        using var datasetLatest = await client.GetAsync("/api/background-jobs/imdb-dataset-import/latest");
+        Assert.Equal(HttpStatusCode.Forbidden, datasetLatest.StatusCode);
+        using var datasetRequest = new HttpRequestMessage(HttpMethod.Post, "/api/background-jobs/imdb-dataset-import")
+        {
+            Content = JsonContent.Create(new { fromYear = 2020, toYear = 2024, minimumRating = 5, minimumVotes = 0, dryRun = true })
+        };
+        datasetRequest.Headers.Add("RequestVerificationToken", token);
+        using var datasetTrigger = await client.SendAsync(datasetRequest);
+        Assert.Equal(HttpStatusCode.Forbidden, datasetTrigger.StatusCode);
+
         using var geminiSettings = await client.GetAsync("/api/settings/providers/gemini");
         Assert.Equal(HttpStatusCode.Forbidden, geminiSettings.StatusCode);
         using var geminiUsage = await client.GetAsync("/api/settings/providers/gemini/usage");

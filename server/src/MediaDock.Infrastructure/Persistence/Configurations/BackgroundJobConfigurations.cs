@@ -10,12 +10,12 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
     {
         builder.ToTable("background_jobs", table =>
         {
-            table.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery')");
+            table.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import')");
             table.HasCheckConstraint("ck_background_jobs_trigger", "trigger IN ('manual', 'schedule', 'quota_recovery')");
             table.HasCheckConstraint("ck_background_jobs_status", "status IN ('queued', 'running', 'succeeded', 'partial', 'failed')");
             table.HasCheckConstraint(
                 "ck_background_jobs_type_trigger",
-                "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'rss_match_recovery') AND trigger = 'manual')");
+                "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'rss_match_recovery', 'imdb_dataset_import') AND trigger = 'manual')");
             table.HasCheckConstraint(
                 "ck_background_jobs_owner_user_id",
                 "(job_type = 'imdb_title_enrichment' AND owner_user_id IS NOT NULL) OR (job_type <> 'imdb_title_enrichment' AND owner_user_id IS NULL)");
@@ -27,7 +27,8 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
             table.HasCheckConstraint(
                     "ck_background_jobs_input_type",
                     "(job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import') AND (input_bytes IS NOT NULL OR status IN ('succeeded', 'partial', 'failed'))) OR " +
-                    "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery') AND input_bytes IS NULL)");
+                        "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import') AND input_bytes IS NULL)");
+                    table.HasCheckConstraint("ck_background_jobs_input_json", "(job_type = 'imdb_dataset_import' AND input_json IS NOT NULL) OR (job_type <> 'imdb_dataset_import' AND input_json IS NULL)");
         });
         builder.HasKey(entity => entity.Id).HasName("pk_background_jobs");
         builder.Property(entity => entity.Id).UseIdentityByDefaultColumn().HasColumnName("id");
@@ -45,6 +46,7 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
         builder.Property(entity => entity.ProgressUpdatedAt).HasColumnName("progress_updated_at");
         builder.Property(entity => entity.ErrorCode).HasColumnName("error_code").HasMaxLength(64);
         builder.Property(entity => entity.ResultSummary).HasColumnName("result_summary").HasColumnType("jsonb");
+        builder.Property(entity => entity.InputJson).HasColumnName("input_json").HasColumnType("jsonb");
         builder.Property(entity => entity.InputFileName).HasColumnName("input_file_name").HasMaxLength(255);
         builder.Property(entity => entity.InputContentType).HasColumnName("input_content_type").HasMaxLength(128);
         builder.Property(entity => entity.InputBytes).HasColumnName("input_bytes");
@@ -91,6 +93,10 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
             .IsUnique()
             .HasFilter("job_type = 'imdb_rating_refresh' AND status IN ('queued', 'running')")
             .HasDatabaseName("ux_background_jobs_active_imdb_rating_refresh");
+        builder.HasIndex(entity => entity.JobType, "ux_background_jobs_active_imdb_dataset_import")
+            .IsUnique()
+            .HasFilter("job_type = 'imdb_dataset_import' AND status IN ('queued', 'running')")
+            .HasDatabaseName("ux_background_jobs_active_imdb_dataset_import");
     }
 }
 

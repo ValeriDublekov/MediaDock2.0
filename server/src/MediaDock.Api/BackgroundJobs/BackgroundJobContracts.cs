@@ -17,7 +17,8 @@ public sealed record BackgroundJobResponse(
     string? ErrorCode,
     JsonElement? ResultSummary,
     long? ScanRunId,
-    string? InputFileName);
+    string? InputFileName,
+    JsonElement? Input = null);
 
 public sealed record BackgroundJobAcceptedResponse(long Id, string Status, string StatusUrl);
 
@@ -62,6 +63,25 @@ public sealed class GoldenGlobeImportForm
 public sealed record ImdbTitleImportForm
 {
     public IFormFile? File { get; init; }
+}
+
+/// <summary>Filters and mode for a manual IMDb dataset import.</summary>
+public sealed record ImdbDatasetImportRequest
+{
+    [Required, Range(1, 9999)]
+    public int? FromYear { get; init; }
+
+    [Required, Range(1, 9999)]
+    public int? ToYear { get; init; }
+
+    [Required, Range(typeof(decimal), "0", "10")]
+    public decimal? MinimumRating { get; init; }
+
+    [Required, Range(0, int.MaxValue)]
+    public int? MinimumVotes { get; init; }
+
+    [Required]
+    public bool? DryRun { get; init; }
 }
 
 internal sealed record EnqueuedBackgroundJob(BackgroundJobResponse Job, bool Accepted);

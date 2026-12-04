@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using static MediaDock.IntegrationTests.GoogleAuthenticationApiTestSupport;
 
 namespace MediaDock.IntegrationTests;
@@ -193,6 +194,123 @@ public sealed class BackgroundJobApiTests
         Assert.Equal(accepted.Id, (await completedResponse.Content.ReadFromJsonAsync<BackgroundJobResponse>())!.Id);
         using var nextResponse = await client.PostAsync("/api/background-jobs/imdb-rating-refresh", content: null);
         Assert.Equal(HttpStatusCode.Accepted, nextResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task ImdbDatasetImportValidatesAndPersistsRequestsAcrossModes()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_job_api").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>()
+            .UseNpgsql(connectionString).Options;
+        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+        }
+
+        using var factory = new BackgroundJobsApiFactory(connectionString);
+        using var client = factory.CreateClient();
+        const string route = "/api/background-jobs/imdb-dataset-import";
+        using var emptyLatest = await client.GetAsync($"{route}/latest");
+        Assert.Equal(HttpStatusCode.NoContent, emptyLatest.StatusCode);
+
+        using var unprotected = new HttpRequestMessage(HttpMethod.Post, route)
+        {
+            Content = JsonContent.Create(new { fromYear = 1, toYear = 9999, minimumRating = 0, minimumVotes = 0, dryRun = true })
+        };
+        unprotected.Headers.Add("Cookie", "__Host-MediaDock.Session=invalid");
+        using var unprotectedResponse = await client.SendAsync(unprotected);
+        Assert.Equal(HttpStatusCode.BadRequest, unprotectedResponse.StatusCode);
+
+        string[] invalidRequests =
+        [
+            "{}",
+            """{"fromYear":0,"toYear":9999,"minimumRating":0,"minimumVotes":0,"dryRun":true}""",
+            """{"fromYear":1,"toYear":10000,"minimumRating":0,"minimumVotes":0,"dryRun":true}""",
+            """{"fromYear":2025,"toYear":2024,"minimumRating":0,"minimumVotes":0,"dryRun":true}""",
+            """{"fromYear":1,"toYear":9999,"minimumRating":-0.1,"minimumVotes":0,"dryRun":true}""",
+            """{"fromYear":1,"toYear":9999,"minimumRating":10.1,"minimumVotes":0,"dryRun":true}""",
+            """{"fromYear":1,"toYear":9999,"minimumRating":0,"minimumVotes":-1,"dryRun":true}""",
+            """{"fromYear":1,"toYear":9999,"minimumRating":0,"minimumVotes":1.5,"dryRun":true}""",
+            """{"fromYear":1,"toYear":9999,"minimumRating":0,"minimumVotes":0}""",
+            """{"fromYear":1.5,"toYear":9999,"minimumRating":0,"minimumVotes":0,"dryRun":true}"""
+        ];
+        foreach (var invalid in invalidRequests)
+        {
+            using var invalidResponse = await client.PostAsync(route, new StringContent(invalid, Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        }
+
+        var dryRun = new { fromYear = 1, toYear = 9999, minimumRating = 0m, minimumVotes = 0, dryRun = true };
+        using var response = await client.PostAsJsonAsync(route, dryRun);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var accepted = (await response.Content.ReadFromJsonAsync<AcceptedJob>())!;
+        using var duplicate = await client.PostAsJsonAsync(route,
+            new { fromYear = 2024, toYear = 2024, minimumRating = 10m, minimumVotes = 20, dryRun = false });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var conflict = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal(accepted.Id, conflict.RootElement.GetProperty("activeJobId").GetInt64());
+
+        var latest = await client.GetFromJsonAsync<BackgroundJobResponse>($"{route}/latest");
+        Assert.Equal(accepted.Id, latest!.Id);
+        Assert.True(latest.Input!.Value.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(1, latest.Input.Value.GetProperty("fromYear").GetInt32());
+        Assert.Equal(9999, latest.Input.Value.GetProperty("toYear").GetInt32());
+        Assert.Equal(0m, latest.Input.Value.GetProperty("minimumRating").GetDecimal());
+        Assert.Equal(0, latest.Input.Value.GetProperty("minimumVotes").GetInt32());
+        var events = await client.GetFromJsonAsync<BackgroundJobEventsResponse>($"/api/background-jobs/{accepted.Id}/events?afterId=0&pageSize=10");
+        Assert.Contains(events!.Items, item => item.EventCode == "job_queued");
+
+        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
+        {
+            var job = await db.BackgroundJobs.SingleAsync(item => item.Id == accepted.Id);
+            job.Status = "succeeded";
+            job.StartedAt = DateTimeOffset.UtcNow;
+            job.FinishedAt = job.StartedAt;
+            job.ResultSummary = """{"inserted":0}""";
+            await db.SaveChangesAsync();
+        }
+        using var live = await client.PostAsJsonAsync(route,
+            new { fromYear = 2024, toYear = 2024, minimumRating = 10m, minimumVotes = 20, dryRun = false });
+        Assert.Equal(HttpStatusCode.Accepted, live.StatusCode);
+        var liveJob = (await live.Content.ReadFromJsonAsync<AcceptedJob>())!;
+        var history = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{accepted.Id}");
+        Assert.True(history!.Input!.Value.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(0, history.ResultSummary!.Value.GetProperty("inserted").GetInt32());
+        latest = await client.GetFromJsonAsync<BackgroundJobResponse>($"{route}/latest");
+        Assert.Equal(liveJob.Id, latest!.Id);
+        Assert.False(latest.Input!.Value.GetProperty("dryRun").GetBoolean());
+
+        await using var verification = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options);
+        verification.BackgroundJobs.Add(new MediaDock.Infrastructure.Persistence.Entities.BackgroundJob
+        {
+            JobType = "imdb_dataset_import", Trigger = "manual", Status = "queued",
+            EnqueuedAt = DateTimeOffset.UtcNow, InputJson = "{}"
+        });
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => verification.SaveChangesAsync());
+        Assert.Equal("ux_background_jobs_active_imdb_dataset_import", Assert.IsType<PostgresException>(error.InnerException).ConstraintName);
+
+        verification.ChangeTracker.Clear();
+        var completedLive = await verification.BackgroundJobs.SingleAsync(item => item.Id == liveJob.Id);
+        completedLive.Status = "succeeded";
+        completedLive.StartedAt = DateTimeOffset.UtcNow;
+        completedLive.FinishedAt = completedLive.StartedAt;
+        await verification.SaveChangesAsync();
+
+        var concurrent = await Task.WhenAll(Enumerable.Range(0, 4).Select(index => client.PostAsJsonAsync(route,
+            new { fromYear = 2024, toYear = 2024, minimumRating = 10m, minimumVotes = 20, dryRun = index % 2 == 0 })));
+        try
+        {
+            Assert.Single(concurrent, item => item.StatusCode == HttpStatusCode.Accepted);
+            Assert.Equal(3, concurrent.Count(item => item.StatusCode == HttpStatusCode.Conflict));
+            Assert.Equal(1, await verification.BackgroundJobs.CountAsync(item => item.JobType == "imdb_dataset_import"
+                && (item.Status == "queued" || item.Status == "running")));
+        }
+        finally
+        {
+            foreach (var item in concurrent) item.Dispose();
+        }
     }
 
     private sealed record AcceptedJob(long Id, string Status, string StatusUrl);

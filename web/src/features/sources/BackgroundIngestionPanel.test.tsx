@@ -7,12 +7,14 @@ import {
   enqueueGoldenGlobeImport,
   enqueueImdbTitleImport,
   enqueueImdbRatingRefresh,
+  enqueueImdbDatasetImport,
   enqueueManualScan,
   enqueueOscarImport,
   getActiveBackgroundJob,
   getBackgroundJob,
   getBackgroundJobEvents,
   getLatestImdbRatingRefresh,
+  getLatestImdbDatasetImport,
 } from '../../api/client'
 import type { BackgroundJob } from '../../api/types'
 import { BackgroundIngestionPanel } from './BackgroundIngestionPanel'
@@ -31,12 +33,14 @@ vi.mock('../../api/client', () => ({
   enqueueGoldenGlobeImport: vi.fn(),
   enqueueImdbTitleImport: vi.fn(),
   enqueueImdbRatingRefresh: vi.fn(),
+  enqueueImdbDatasetImport: vi.fn(),
   enqueueManualScan: vi.fn(),
   enqueueOscarImport: vi.fn(),
   getActiveBackgroundJob: vi.fn(),
   getBackgroundJob: vi.fn(),
   getBackgroundJobEvents: vi.fn(),
   getLatestImdbRatingRefresh: vi.fn(),
+  getLatestImdbDatasetImport: vi.fn(),
 }))
 
 const queuedJob: BackgroundJob = {
@@ -63,12 +67,14 @@ describe('BackgroundIngestionPanel', () => {
     vi.mocked(enqueueGoldenGlobeImport).mockReset().mockResolvedValue({ id: 10, status: 'queued', statusUrl: '/api/background-jobs/10' })
     vi.mocked(enqueueImdbTitleImport).mockReset().mockResolvedValue({ id: 12, status: 'queued', statusUrl: '/api/background-jobs/12' })
     vi.mocked(enqueueImdbRatingRefresh).mockReset().mockResolvedValue({ id: 13, status: 'queued', statusUrl: '/api/background-jobs/13' })
+    vi.mocked(enqueueImdbDatasetImport).mockReset().mockResolvedValue({ id: 14, status: 'queued', statusUrl: '/api/background-jobs/14' })
     vi.mocked(enqueueManualScan).mockReset().mockResolvedValue({ id: 7, status: 'queued', statusUrl: '/api/background-jobs/7' })
     vi.mocked(enqueueOscarImport).mockReset().mockResolvedValue({ id: 8, status: 'queued', statusUrl: '/api/background-jobs/8' })
     vi.mocked(getActiveBackgroundJob).mockReset().mockResolvedValue(null)
     vi.mocked(getBackgroundJob).mockReset().mockResolvedValue(queuedJob)
     vi.mocked(getBackgroundJobEvents).mockReset().mockResolvedValue({ items: [], nextAfterId: 0 })
     vi.mocked(getLatestImdbRatingRefresh).mockReset().mockResolvedValue(null)
+    vi.mocked(getLatestImdbDatasetImport).mockReset().mockResolvedValue(null)
   })
 
   afterEach(() => {
@@ -217,6 +223,102 @@ describe('BackgroundIngestionPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View latest IMDb refresh' }))
     expect(await screen.findByRole('heading', { name: 'IMDb ratings refresh' })).toBeTruthy()
     expect(getBackgroundJob).toHaveBeenCalledWith(13)
+  })
+
+  it('validates filters and queues an IMDb dataset dry run', async () => {
+    vi.mocked(getBackgroundJob).mockResolvedValue({ ...queuedJob, id: 14, jobType: 'imdb_dataset_import', input: { fromYear: 2000, toYear: 2020, minimumRating: 8, minimumVotes: 100, dryRun: true } })
+    render(<BackgroundIngestionPanel mode="awards" />)
+    await screen.findByText('No active ingestion job.')
+    fireEvent.click(screen.getByRole('button', { name: 'Start IMDb dataset import' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(enqueueImdbDatasetImport).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2000' } })
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2020' } })
+    fireEvent.change(screen.getByLabelText('Minimum IMDb rating'), { target: { value: '8' } })
+    fireEvent.change(screen.getByLabelText('Minimum votes'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start IMDb dataset import' }))
+    await screen.findByRole('dialog')
+    expect(enqueueImdbDatasetImport).toHaveBeenCalledWith({ fromYear: 2000, toYear: 2020, minimumRating: 8, minimumVotes: 100, dryRun: true })
+    expect(within(screen.getByRole('dialog')).getByText('Dry run')).toBeTruthy()
+  })
+
+  it('restores a completed dataset preview and displays zero counts', async () => {
+    const completed: BackgroundJob = { ...queuedJob, id: 14, jobType: 'imdb_dataset_import', status: 'succeeded', input: { fromYear: 1, toYear: 9999, minimumRating: 0, minimumVotes: 0, dryRun: true }, resultSummary: { staging: { RatingsRows: 10, BasicsRows: 20, RatingsMatched: 0, Candidates: 0 }, catalog: { ExistingOrSkipped: 0, WouldInsert: 0, WouldInsertBySourceType: { movie: 0, tvMovie: 0, tvSeries: 0, tvMiniSeries: 0 } } } }
+    vi.mocked(getLatestImdbDatasetImport).mockResolvedValue(completed)
+    vi.mocked(getBackgroundJob).mockResolvedValue(completed)
+    render(<BackgroundIngestionPanel mode="awards" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View latest IMDb dataset import' }))
+    await screen.findByRole('dialog')
+    expect(screen.getByText('WOULD INSERT').nextElementSibling?.textContent).toBe('0')
+    expect(screen.getByText('BASICS ROWS SCANNED').nextElementSibling?.textContent).toBe('20')
+    expect(screen.getByText('TV MINI SERIES').nextElementSibling?.textContent).toBe('0')
+  })
+
+  it('rejects invalid dataset filters and confirms a live import', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    render(<BackgroundIngestionPanel mode="awards" />)
+    await screen.findByText('No active ingestion job.')
+    const from = screen.getByLabelText('From year')
+    const to = screen.getByLabelText('To year')
+    const rating = screen.getByLabelText('Minimum IMDb rating')
+    const votes = screen.getByLabelText('Minimum votes')
+    const start = screen.getByRole('button', { name: 'Start IMDb dataset import' })
+    fireEvent.change(from, { target: { value: '2021' } })
+    fireEvent.change(to, { target: { value: '2020' } })
+    fireEvent.click(start)
+    expect(screen.getByRole('alert').textContent).toContain('From year no later')
+    fireEvent.change(from, { target: { value: '2000' } })
+    fireEvent.change(rating, { target: { value: '11' } })
+    fireEvent.click(start)
+    expect(screen.getByRole('alert').textContent).toContain('rating from 0 to 10')
+    fireEvent.change(rating, { target: { value: '.5' } })
+    fireEvent.change(votes, { target: { value: '-1' } })
+    fireEvent.click(start)
+    expect(screen.getByRole('alert').textContent).toContain('nonnegative minimum vote')
+    fireEvent.change(votes, { target: { value: '0' } })
+    fireEvent.click(screen.getByLabelText('Dry run'))
+    fireEvent.click(start)
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(enqueueImdbDatasetImport).not.toHaveBeenCalled()
+  })
+
+  it('restores a failed dataset job with actionable details', async () => {
+    const failed: BackgroundJob = { ...queuedJob, id: 14, jobType: 'imdb_dataset_import', status: 'failed', errorCode: 'invalid_dataset', input: { fromYear: 1, toYear: 9999, minimumRating: 0, minimumVotes: 0, dryRun: true }, resultSummary: { stage: 'imdb_dataset_basics', dataset: 'basics', error: 'IMDb basics dataset is missing required column: startYear.' } }
+    vi.mocked(getLatestImdbDatasetImport).mockResolvedValue(failed)
+    vi.mocked(getBackgroundJob).mockResolvedValue(failed)
+    render(<BackgroundIngestionPanel mode="awards" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View job' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/missing required column: startYear/)).toBeTruthy()
+    expect(within(dialog).getByText('DATASET').nextElementSibling?.textContent).toBe('basics')
+    expect(within(dialog).getByText('FAILED STAGE').nextElementSibling?.textContent).toContain('basics')
+    expect(within(dialog).getByRole('link', { name: 'Job #14' }).getAttribute('href')).toBe('/api/background-jobs/14')
+  })
+
+  it('opens the active dataset job after a duplicate-start conflict', async () => {
+    const active: BackgroundJob = { ...queuedJob, id: 14, jobType: 'imdb_dataset_import', status: 'running', currentStage: 'imdb_dataset_basics', input: { fromYear: 1, toYear: 9999, minimumRating: 0, minimumVotes: 0, dryRun: true } }
+    vi.mocked(enqueueImdbDatasetImport).mockRejectedValue(new ApiError('An import is already running.', 409))
+    vi.mocked(getLatestImdbDatasetImport).mockResolvedValueOnce(null).mockResolvedValue(active)
+    vi.mocked(getBackgroundJob).mockResolvedValue(active)
+    render(<BackgroundIngestionPanel mode="awards" />)
+    await screen.findByText('No active ingestion job.')
+    for (const [label, value] of [['From year', '1'], ['To year', '9999'], ['Minimum IMDb rating', '0'], ['Minimum votes', '0']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Start IMDb dataset import' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('running')).toBeTruthy()
+    expect(within(dialog).getByText(/imdb dataset basics/i)).toBeTruthy()
+  })
+
+  it('refreshes an active dataset job while its details are closed', async () => {
+    const active: BackgroundJob = { ...queuedJob, id: 14, jobType: 'imdb_dataset_import', status: 'running', currentStage: 'imdb_dataset_basics', input: { fromYear: 1, toYear: 9999, minimumRating: 0, minimumVotes: 0, dryRun: true } }
+    vi.mocked(getActiveBackgroundJob).mockResolvedValue(active)
+    vi.mocked(getBackgroundJob).mockResolvedValue({ ...active, status: 'succeeded', currentStage: 'succeeded' })
+    render(<BackgroundIngestionPanel mode="awards" />)
+    expect(await screen.findByText('running')).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start IMDb dataset import' }).hasAttribute('disabled')).toBe(false), { timeout: 4000 })
   })
 
   it('rejects non-TSV, empty, and oversized IMDb files before submitting', async () => {

@@ -23,6 +23,7 @@ This page routes PostgreSQL persistence work in `server/`. Entity configurations
 
 ## Migration And Rollout Cautions
 
+- `AddImdbDatasetImportJob` adds durable job inputs and the single-active-import constraint. Its downgrade refuses to discard existing dataset-import job history; resolve that history explicitly before rollback.
 - [`AddRecommendationFavoriteOrigin`](../../server/src/MediaDock.Infrastructure/Persistence/Migrations/20261026131423_AddRecommendationFavoriteOrigin.cs) adds a false-default recommendation-origin marker to existing favorites and expands the allowed-origin constraint. On downgrade, recommendation-only origins are retained as catalog origins so every favorite remains valid under the prior constraint.
 - `AddManualFavoriteOrigin` adds a false-default manual-origin marker and allows a manually selected IMDb title to remain distinct from catalog, Oscar, and recommendation additions. On downgrade, manual-only favorites are retained with catalog origin so favorite rows remain valid under the prior constraint.
 - The generated [`InitialRelationalSchema`](../../server/src/MediaDock.Infrastructure/Persistence/Migrations/20260930122500_InitialRelationalSchema.cs) baseline replaces the six earlier migrations. A database whose `__EFMigrationsHistory` records those earlier migrations requires an explicit per-environment reset before this baseline can be applied. Follow the [one-time baseline reset procedure](../../deploy/systemd/README.md#one-time-baseline-reset-per-environment); do not infer deployed state from repository source.

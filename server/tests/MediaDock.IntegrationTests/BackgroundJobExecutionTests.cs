@@ -23,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using static MediaDock.IntegrationTests.GoogleAuthenticationApiTestSupport;
 
 namespace MediaDock.IntegrationTests;
@@ -393,6 +394,266 @@ public sealed class BackgroundJobExecutionTests
         Assert.Contains(jobs, job => job.JobType == "oscar_enrichment" && job.Trigger == "quota_recovery");
         Assert.Contains(jobs, job => job.JobType == "golden_globe_enrichment" && job.Trigger == "quota_recovery");
         Assert.Contains(jobs, job => job.JobType == "imdb_catalog_enrichment" && job.Trigger == "quota_recovery");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImdbDatasetImportAppliesCandidatesOrRejectsInvalidSnapshots(bool invalidBasics)
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_placeholder").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var setup = new MediaDockDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            setup.ImdbTitles.Add(new ImdbTitle { ImdbId = "tt0000001", TitleText = "Existing", Year = 1999,
+                ImdbRating = 2m, ImdbVotes = 5, MetadataStatus = "pending", UpdatedAt = DateTimeOffset.UtcNow });
+            await setup.SaveChangesAsync();
+        }
+
+        var stagingDirectory = Path.Combine(Path.GetFullPath("../../../../../../.test-tmp", AppContext.BaseDirectory),
+            $"imdb-stage-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDirectory);
+        var abandoned = Path.Combine(stagingDirectory, "mediadock-imdb-dataset-123-abandoned.jsonl");
+        await File.WriteAllTextAsync(abandoned, "abandoned");
+        var ratings = CompressSnapshot("tconst\taverageRating\tnumVotes\ntt0000001\t8.0\t100\ntt0000002\t9.0\t200\ntt0000003\t8.0\t100\ntt0000004\t8.0\t100\ntt0000005\t8.0\t100\n");
+        var basics = CompressSnapshot(invalidBasics
+            ? "tconst\ttitleType\tprimaryTitle\n"
+            : "tconst\ttitleType\tprimaryTitle\tstartYear\ntt0000002\ttvSeries\tNew\t2024\ntt0000001\tmovie\tExisting\t2024\ntt0000003\tmovie\tMovie\t2024\ntt0000004\ttvMovie\tTV Movie\t2024\ntt0000005\ttvMiniSeries\tMini\t2024\n");
+        using var factory = new BackgroundJobsApiFactory(connectionString, imdbDatasetSnapshots: (ratings, basics), stagingDirectory: stagingDirectory);
+        using var client = factory.CreateClient();
+        async Task<BackgroundJobResponse> RunAsync(bool dryRun, int minimumVotes = 0)
+        {
+            using var response = await client.PostAsJsonAsync("/api/background-jobs/imdb-dataset-import",
+            new { fromYear = 2024, toYear = 2024, minimumRating = 0, minimumVotes, dryRun });
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            var accepted = (await response.Content.ReadFromJsonAsync<BackgroundJobAcceptedResponse>())!;
+            BackgroundJobResponse? completed = null;
+            for (var attempt = 0; attempt < 60; attempt++)
+            {
+                completed = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{accepted.Id}");
+                if (completed?.Status is "succeeded" or "failed") break;
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+            Assert.NotNull(completed);
+            return completed;
+        }
+        var preview = await RunAsync(true);
+        if (invalidBasics)
+        {
+            Assert.Equal("failed", preview.Status);
+            Assert.Equal("invalid_dataset", preview.ErrorCode);
+            Assert.Contains("missing required column: startYear", preview.ResultSummary!.Value.GetProperty("error").GetString());
+            Assert.Equal("basics", preview.ResultSummary.Value.GetProperty("dataset").GetString());
+            Assert.Equal("imdb_dataset_basics", preview.ResultSummary.Value.GetProperty("stage").GetString());
+        }
+        else
+        {
+            Assert.Equal("succeeded", preview.Status);
+            var previewSummary = preview.ResultSummary!.Value;
+            Assert.Equal(5, previewSummary.GetProperty("staging").GetProperty("Candidates").GetInt64());
+            var catalog = previewSummary.GetProperty("catalog");
+            Assert.Equal(1, catalog.GetProperty("ExistingOrSkipped").GetInt64());
+            Assert.Equal(4, catalog.GetProperty("WouldInsert").GetInt64());
+            foreach (var sourceType in new[] { "movie", "tvMovie", "tvSeries", "tvMiniSeries" })
+                Assert.Equal(1, catalog.GetProperty("WouldInsertBySourceType").GetProperty(sourceType).GetInt64());
+            await using (var afterPreview = new MediaDockDbContext(options))
+                Assert.Equal(1, await afterPreview.ImdbTitles.CountAsync());
+            var empty = await RunAsync(true, minimumVotes: 201);
+            Assert.Equal("succeeded", empty.Status);
+            Assert.Equal(0, empty.ResultSummary!.Value.GetProperty("catalog").GetProperty("WouldInsert").GetInt64());
+            Assert.Equal(0, empty.ResultSummary.Value.GetProperty("staging").GetProperty("Candidates").GetInt64());
+            var live = await RunAsync(false);
+            Assert.Equal("succeeded", live.Status);
+            Assert.Equal(4, live.ResultSummary!.Value.GetProperty("catalog").GetProperty("Inserted").GetInt64());
+            Assert.Equal(1, live.ResultSummary.Value.GetProperty("catalog").GetProperty("ExistingOrSkipped").GetInt64());
+            var repeat = await RunAsync(false);
+            Assert.Equal("succeeded", repeat.Status);
+            Assert.Equal(0, repeat.ResultSummary!.Value.GetProperty("catalog").GetProperty("Inserted").GetInt64());
+            Assert.Equal(5, repeat.ResultSummary.Value.GetProperty("catalog").GetProperty("ExistingOrSkipped").GetInt64());
+            var previous = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{preview.Id}");
+            Assert.Equal(4, previous!.ResultSummary!.Value.GetProperty("catalog").GetProperty("WouldInsert").GetInt64());
+        }
+        await using var verify = new MediaDockDbContext(options);
+        var titles = await verify.ImdbTitles.ToListAsync();
+        Assert.Equal(invalidBasics ? 1 : 5, titles.Count);
+        var title = Assert.Single(titles, item => item.ImdbId == "tt0000001");
+        Assert.Equal("Existing", title.TitleText);
+        Assert.Equal(1999, title.Year);
+        Assert.Equal(2m, title.ImdbRating);
+        Assert.Equal(5, title.ImdbVotes);
+        if (!invalidBasics)
+        {
+            Assert.All(titles.Where(item => item.ImdbId != "tt0000001"), item => Assert.Equal("pending", item.MetadataStatus));
+            Assert.Equal("series", Assert.Single(titles, item => item.ImdbId == "tt0000002").MediaType);
+            Assert.Equal("movie", Assert.Single(titles, item => item.ImdbId == "tt0000004").MediaType);
+        }
+        Assert.Empty(await verify.ScanRuns.ToListAsync());
+        Assert.Empty(Directory.GetFiles(stagingDirectory));
+        Directory.Delete(stagingDirectory);
+    }
+
+    [Fact]
+    public async Task ImdbDatasetImportRollsBackEarlierBatchesWhenLaterInsertFails()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_rollback").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var setup = new MediaDockDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await setup.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION reject_test_title() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.imdb_id = 'tt0000501' THEN RAISE EXCEPTION 'test insert failure'; END IF;
+                    RETURN NEW;
+                END $$;
+                CREATE TRIGGER reject_test_title BEFORE INSERT ON imdb_titles
+                FOR EACH ROW EXECUTE FUNCTION reject_test_title();
+                """);
+        }
+        var ratings = new StringBuilder("tconst\taverageRating\tnumVotes\n");
+        var basics = new StringBuilder("tconst\ttitleType\tprimaryTitle\tstartYear\n");
+        for (var index = 1; index <= 501; index++)
+        {
+            ratings.Append($"tt{index:D7}\t8.0\t100\n");
+            basics.Append($"tt{index:D7}\tmovie\tTitle\t2024\n");
+        }
+        var stagingDirectory = Path.Combine(Path.GetFullPath("../../../../../../.test-tmp", AppContext.BaseDirectory),
+            $"imdb-stage-{Guid.NewGuid():N}");
+        using var factory = new BackgroundJobsApiFactory(connectionString,
+            imdbDatasetSnapshots: (CompressSnapshot(ratings.ToString()), CompressSnapshot(basics.ToString())), stagingDirectory: stagingDirectory);
+        using var client = factory.CreateClient();
+        using (var previewResponse = await client.PostAsJsonAsync("/api/background-jobs/imdb-dataset-import",
+            new { fromYear = 2024, toYear = 2024, minimumRating = 0, minimumVotes = 0, dryRun = true }))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, previewResponse.StatusCode);
+            var previewId = (await previewResponse.Content.ReadFromJsonAsync<BackgroundJobAcceptedResponse>())!.Id;
+            BackgroundJobResponse? preview = null;
+            for (var attempt = 0; attempt < 60; attempt++)
+            {
+                preview = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{previewId}");
+                if (preview?.Status is "succeeded" or "failed") break;
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+            Assert.Equal("succeeded", preview?.Status);
+            Assert.Equal(501, preview!.ResultSummary!.Value.GetProperty("catalog").GetProperty("WouldInsert").GetInt64());
+            Assert.Equal(501, preview.ResultSummary.Value.GetProperty("catalog").GetProperty("WouldInsertBySourceType").GetProperty("movie").GetInt64());
+        }
+        using var response = await client.PostAsJsonAsync("/api/background-jobs/imdb-dataset-import",
+            new { fromYear = 2024, toYear = 2024, minimumRating = 0, minimumVotes = 0, dryRun = false });
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var accepted = (await response.Content.ReadFromJsonAsync<BackgroundJobAcceptedResponse>())!;
+        BackgroundJobResponse? completed = null;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            completed = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{accepted.Id}");
+            if (completed?.Status is "succeeded" or "failed") break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+        Assert.Equal("failed", completed?.Status);
+        Assert.Equal("database_write_failed", completed!.ErrorCode);
+        Assert.Contains("no inserts were reported", completed.ResultSummary!.Value.GetProperty("error").GetString());
+        Assert.Equal("imdb_dataset_apply", completed.ResultSummary.Value.GetProperty("stage").GetString());
+        await using var verify = new MediaDockDbContext(options);
+        Assert.Equal(0, await verify.ImdbTitles.CountAsync());
+        Assert.Empty(Directory.GetFiles(stagingDirectory));
+        Directory.Delete(stagingDirectory);
+    }
+
+    [Fact]
+    public async Task ImdbDatasetImportCountsAConcurrentInsertAsSkipped()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_concurrent").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var setup = new MediaDockDbContext(options))
+            await setup.Database.MigrateAsync();
+        var stagingDirectory = Path.Combine(Path.GetFullPath("../../../../../../.test-tmp", AppContext.BaseDirectory),
+            $"imdb-stage-{Guid.NewGuid():N}");
+        var ratings = CompressSnapshot("tconst\taverageRating\tnumVotes\ntt0000001\t8.0\t100\n");
+        var basics = CompressSnapshot("tconst\ttitleType\tprimaryTitle\tstartYear\ntt0000001\tmovie\tSnapshot\t2024\n");
+        using var factory = new BackgroundJobsApiFactory(connectionString, imdbDatasetSnapshots: (ratings, basics), stagingDirectory: stagingDirectory);
+        using var client = factory.CreateClient();
+        await using var competingConnection = new NpgsqlConnection(connectionString);
+        await competingConnection.OpenAsync();
+        await using var competingTransaction = await competingConnection.BeginTransactionAsync();
+        await using (var insert = new NpgsqlCommand("""
+            INSERT INTO imdb_titles (imdb_id, title, metadata_status, enrichment_attempt_count, updated_at)
+            VALUES ('tt0000001', 'Concurrent', 'pending', 0, now())
+            """, competingConnection, competingTransaction))
+            await insert.ExecuteNonQueryAsync();
+        using var response = await client.PostAsJsonAsync("/api/background-jobs/imdb-dataset-import",
+            new { fromYear = 2024, toYear = 2024, minimumRating = 0, minimumVotes = 0, dryRun = false });
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var jobId = (await response.Content.ReadFromJsonAsync<BackgroundJobAcceptedResponse>())!.Id;
+        await using var observer = new NpgsqlConnection(connectionString);
+        await observer.OpenAsync();
+        var blocked = false;
+        for (var attempt = 0; attempt < 120; attempt++)
+        {
+            await using var check = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                    AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO imdb_titles%')
+                """, observer);
+            blocked = (bool)(await check.ExecuteScalarAsync())!;
+            if (blocked) break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+        Assert.True(blocked, "The import did not wait for the concurrent insert.");
+        await competingTransaction.CommitAsync();
+        BackgroundJobResponse? completed = null;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            completed = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{jobId}");
+            if (completed?.Status is "succeeded" or "failed") break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+        Assert.Equal("succeeded", completed?.Status);
+        var result = completed!.ResultSummary!.Value.GetProperty("catalog");
+        Assert.Equal(0, result.GetProperty("Inserted").GetInt64());
+        Assert.Equal(1, result.GetProperty("ExistingOrSkipped").GetInt64());
+        await using var verify = new MediaDockDbContext(options);
+        Assert.Equal("Concurrent", (await verify.ImdbTitles.SingleAsync()).TitleText);
+        Assert.Empty(Directory.GetFiles(stagingDirectory));
+        Directory.Delete(stagingDirectory);
+    }
+
+    [Fact]
+    public async Task ImdbDatasetImportRecoversInterruptedStage()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_interrupted").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        var now = DateTimeOffset.UtcNow;
+        long jobId;
+        await using (var setup = new MediaDockDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            var job = new BackgroundJob { JobType = "imdb_dataset_import", Trigger = "manual", Status = "running",
+                EnqueuedAt = now, StartedAt = now, CurrentStage = "imdb_dataset_basics",
+                InputJson = "{\"fromYear\":1,\"toYear\":9999,\"minimumRating\":0,\"minimumVotes\":0,\"dryRun\":true}" };
+            setup.BackgroundJobs.Add(job);
+            await setup.SaveChangesAsync();
+            jobId = job.Id;
+        }
+        using var factory = new BackgroundJobsApiFactory(connectionString);
+        using var client = factory.CreateClient();
+        BackgroundJobResponse? recovered = null;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            recovered = await client.GetFromJsonAsync<BackgroundJobResponse>($"/api/background-jobs/{jobId}");
+            if (recovered?.Status == "failed") break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+        Assert.Equal("interrupted", recovered?.ErrorCode);
+        Assert.Equal("imdb_dataset_basics", recovered!.ResultSummary!.Value.GetProperty("stage").GetString());
+        Assert.Contains("Start a new job", recovered.ResultSummary.Value.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -1107,21 +1368,34 @@ public sealed class BackgroundJobExecutionTests
         HttpMessageHandler? messageHandler = null,
         IRssFeedTransport? rssFeedTransport = null,
         TimeProvider? timeProvider = null,
-        byte[]? imdbSnapshot = null) : WebApplicationFactory<Program>
+        byte[]? imdbSnapshot = null,
+        (byte[] Ratings, byte[] Basics)? imdbDatasetSnapshots = null,
+        string? stagingDirectory = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:MediaDock"] = connectionString
+                    ["ConnectionStrings:MediaDock"] = connectionString,
+                    ["BackgroundJobs:ImdbDatasetStagingDirectory"] = stagingDirectory
                 }));
             builder.ConfigureTestServices(services =>
             {
+                if (stagingDirectory is not null)
+                {
+                    services.RemoveAll<ImdbDatasetSnapshotOptions>();
+                    services.AddSingleton(new ImdbDatasetSnapshotOptions(stagingDirectory));
+                }
                 if (imdbSnapshot is not null)
                 {
                     services.AddHttpClient<ImdbRatingRefreshService>()
                         .ConfigurePrimaryHttpMessageHandler(() => new ImdbSnapshotHandler(imdbSnapshot));
+                }
+                if (imdbDatasetSnapshots is { } snapshots)
+                {
+                    services.AddHttpClient<ImdbDatasetSnapshotService>()
+                        .ConfigurePrimaryHttpMessageHandler(() => new ImdbDatasetSnapshotHandler(snapshots.Ratings, snapshots.Basics));
                 }
                 if (messageHandler is not null)
                 {
@@ -1148,6 +1422,24 @@ public sealed class BackgroundJobExecutionTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(snapshot) });
+    }
+
+    private static byte[] CompressSnapshot(string contents)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionMode.Compress, leaveOpen: true))
+        using (var writer = new StreamWriter(gzip, new UTF8Encoding(false)))
+            writer.Write(contents);
+        return output.ToArray();
+    }
+
+    private sealed class ImdbDatasetSnapshotHandler(byte[] ratings, byte[] basics) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith("title.ratings.tsv.gz", StringComparison.Ordinal) ? ratings : basics)
+            });
     }
 
     private sealed class OmdbRecoveryHandler : HttpMessageHandler

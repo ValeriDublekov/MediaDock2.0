@@ -19,6 +19,13 @@ internal sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) :
                 Detail = "The request body exceeds the allowed size.",
                 Instance = httpContext.Request.Path
             },
+            BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } => new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Bad Request",
+                Detail = "The request could not be read.",
+                Instance = httpContext.Request.Path
+            },
             ApiForbiddenException forbiddenException => new ProblemDetails
             {
                 Status = StatusCodes.Status403Forbidden,

@@ -9,10 +9,12 @@ import {
   enqueueGoldenGlobeImport,
   enqueueImdbTitleImport,
   enqueueImdbRatingRefresh,
+  enqueueImdbDatasetImport,
   getActiveBackgroundJob,
   getBackgroundJob,
   getBackgroundJobEvents,
   getLatestImdbRatingRefresh,
+  getLatestImdbDatasetImport,
 } from '../../api/client'
 import type { BackgroundJob, BackgroundJobEvent } from '../../api/types'
 import { formatDate, formatWords } from '../../shared/format'
@@ -60,6 +62,7 @@ function jobLabel(job: BackgroundJob): string {
   if (job.jobType === 'golden_globe_manual_refresh') return 'Manual Golden Globes metadata refresh'
   if (job.jobType === 'imdb_title_import') return 'IMDb title dataset import'
   if (job.jobType === 'imdb_rating_refresh') return 'IMDb ratings refresh'
+  if (job.jobType === 'imdb_dataset_import') return 'IMDb dataset import'
   if (job.jobType === 'imdb_catalog_enrichment') return 'IMDb catalog enrichment'
   return 'Oscar dataset import'
 }
@@ -87,6 +90,13 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
   const [imdbUploadError, setImdbUploadError] = useState<string | null>(null)
   const [relatedJob, setRelatedJob] = useState<BackgroundJob | null>(null)
   const [relatedJobError, setRelatedJobError] = useState<string | null>(null)
+  const [fromYear, setFromYear] = useState('')
+  const [toYear, setToYear] = useState('')
+  const [minimumRating, setMinimumRating] = useState('')
+  const [minimumVotes, setMinimumVotes] = useState('')
+  const [dryRun, setDryRun] = useState(true)
+  const [datasetError, setDatasetError] = useState<string | null>(null)
+  const [now, setNow] = useState<number | null>(null)
   const eventsCursor = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const goldenGlobeFileInput = useRef<HTMLInputElement>(null)
@@ -96,8 +106,10 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
     let current = true
     getActiveBackgroundJob()
       .then(async (activeJob) => {
+        if (!activeJob && mode === 'awards') activeJob = await getLatestImdbDatasetImport()
         if (!current) return
         setJob(activeJob)
+        setNow(Date.now())
         setEvents([])
         eventsCursor.current = 0
         setError(null)
@@ -113,7 +125,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
       })
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false }
-  }, [retry])
+  }, [retry, mode])
 
   const activeJobId = job?.id
   const activeJob = isActive(job)
@@ -121,7 +133,13 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
   const relatedJobIsActive = relatedJob?.id === enrichmentJobId && isActive(relatedJob)
 
   useEffect(() => {
-    if (!dialogOpen || activeJobId === undefined || !activeJob) return
+    if (!dialogOpen || job?.jobType !== 'imdb_dataset_import' || !activeJob) return
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [dialogOpen, job?.jobType, activeJob])
+
+  useEffect(() => {
+    if ((!dialogOpen && job?.jobType !== 'imdb_dataset_import') || activeJobId === undefined || !activeJob) return
     let current = true
     const poll = async () => {
       try {
@@ -143,7 +161,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
       current = false
       window.clearInterval(interval)
     }
-  }, [dialogOpen, activeJobId, activeJob])
+  }, [dialogOpen, activeJobId, activeJob, job?.jobType])
 
   useEffect(() => {
     if (!dialogOpen || enrichmentJobId === null) return
@@ -172,6 +190,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
       const latest = await getBackgroundJob(jobId)
       const page = await getBackgroundJobEvents(jobId, { afterId: 0, pageSize: 50 })
       setJob(latest)
+      setNow(Date.now())
       setEvents(page.items)
       eventsCursor.current = page.nextAfterId
       setDialogOpen(true)
@@ -297,6 +316,47 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
     }
   }
 
+  async function startImdbDatasetImport() {
+    const validYear = (value: string) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 9999
+    if (!validYear(fromYear) || !validYear(toYear) || Number(fromYear) > Number(toYear)) {
+      setDatasetError('Enter valid years from 1 to 9999, with From year no later than To year.')
+      return
+    }
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(minimumRating) || Number(minimumRating) > 10) {
+      setDatasetError('Enter a minimum IMDb rating from 0 to 10.')
+      return
+    }
+    if (!/^\d+$/.test(minimumVotes) || Number(minimumVotes) > 2147483647) {
+      setDatasetError('Enter a nonnegative minimum vote count no greater than 2147483647.')
+      return
+    }
+    if (!dryRun && !window.confirm('Import matching new IMDb titles into the catalog? Existing titles will not be changed.')) return
+    setBusy(true)
+    setDatasetError(null)
+    try {
+      const accepted = await enqueueImdbDatasetImport({ fromYear: Number(fromYear), toYear: Number(toYear), minimumRating: Number(minimumRating), minimumVotes: Number(minimumVotes), dryRun })
+      await showJob(accepted.id)
+    } catch (requestError: unknown) {
+      if (requestError instanceof ApiError && requestError.status === 409) {
+        const latest = await getLatestImdbDatasetImport().catch(() => null)
+        if (latest) await showJob(latest.id)
+      }
+      setDatasetError(requestError instanceof Error ? requestError.message : 'Could not queue the IMDb dataset import.')
+    } finally { setBusy(false) }
+  }
+
+  async function showLatestImdbDatasetImport() {
+    setBusy(true)
+    setDatasetError(null)
+    try {
+      const latest = await getLatestImdbDatasetImport()
+      if (latest) await showJob(latest.id)
+      else setDatasetError('No IMDb dataset import has been recorded.')
+    } catch (requestError: unknown) {
+      setDatasetError(requestError instanceof Error ? requestError.message : 'Could not load the IMDb dataset import.')
+    } finally { setBusy(false) }
+  }
+
   async function showLatestImdbRatingRefresh() {
     setBusy(true)
     setError(null)
@@ -355,6 +415,12 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
 
   const summary = job ? progressSummary(job) : {}
   const active = isActive(job)
+  const staging = isRecord(job?.resultSummary?.staging) ? job.resultSummary.staging : null
+  const catalog = isRecord(job?.resultSummary?.catalog) ? job.resultSummary.catalog : null
+  const breakdown = isRecord(catalog?.WouldInsertBySourceType) ? catalog.WouldInsertBySourceType : isRecord(catalog?.wouldInsertBySourceType) ? catalog.wouldInsertBySourceType : null
+  const elapsedStart = job?.startedAt ? Date.parse(job.startedAt) : null
+  const elapsedEnd = job?.finishedAt ? Date.parse(job.finishedAt) : now
+  const elapsedSeconds = elapsedStart === null || elapsedEnd === null ? null : Math.max(0, Math.floor((elapsedEnd - elapsedStart) / 1000))
 
   return (
     <section aria-labelledby="ingestion-heading" className="management-section ingestion-section">
@@ -406,6 +472,15 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
       {error && <div className="ingestion-error" role="alert"><span>{error}</span><button className="text-button" onClick={() => { void refreshActiveJob() }} type="button">Retry</button></div>}
 
       {mode === 'awards' && <>
+        <form className="ingestion-upload imdb-dataset-form" noValidate onSubmit={(event) => { event.preventDefault(); void startImdbDatasetImport() }}>
+          <div className="field"><label htmlFor="imdb-from-year">From year</label><input id="imdb-from-year" inputMode="numeric" onChange={(event) => setFromYear(event.target.value)} required type="number" min="1" max="9999" step="1" value={fromYear} /></div>
+          <div className="field"><label htmlFor="imdb-to-year">To year</label><input id="imdb-to-year" inputMode="numeric" onChange={(event) => setToYear(event.target.value)} required type="number" min="1" max="9999" step="1" value={toYear} /></div>
+          <div className="field"><label htmlFor="imdb-min-rating">Minimum IMDb rating</label><input id="imdb-min-rating" onChange={(event) => setMinimumRating(event.target.value)} required type="number" min="0" max="10" step="any" value={minimumRating} /></div>
+          <div className="field"><label htmlFor="imdb-min-votes">Minimum votes</label><input id="imdb-min-votes" inputMode="numeric" onChange={(event) => setMinimumVotes(event.target.value)} required type="number" min="0" max="2147483647" step="1" value={minimumVotes} /></div>
+          <label className="imdb-dataset-mode"><input checked={dryRun} onChange={(event) => setDryRun(event.target.checked)} type="checkbox" /> Dry run</label>
+          <div className="form-actions"><button className="button" disabled={busy || (job?.jobType === 'imdb_dataset_import' && active)} type="submit">Start IMDb dataset import</button><button className="button button-secondary" disabled={busy} onClick={() => { void showLatestImdbDatasetImport() }} type="button">View latest IMDb dataset import</button></div>
+          {datasetError && <p className="form-error" role="alert">{datasetError}</p>}
+        </form>
         <form className="ingestion-upload" onSubmit={(event) => { event.preventDefault(); void startImport() }}>
           <div className="field">
             <label htmlFor="oscar-dataset-file">Oscar dataset</label>
@@ -438,7 +513,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
             <header className="detail-header">
               <div>
                 <h2 id="background-job-title">{jobLabel(job)}</h2>
-                <p className="detail-meta">Job #{job.id} · {formatWords(job.trigger)}</p>
+                <p className="detail-meta"><a href={`/api/background-jobs/${job.id}`}>Job #{job.id}</a> · {formatWords(job.trigger)}</p>
               </div>
               <button aria-label="Close job details" className="button button-secondary" onClick={() => setDialogOpen(false)} type="button">Close</button>
             </header>
@@ -452,6 +527,33 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
                 <div><dt>QUEUED</dt><dd>{formatDate(job.enqueuedAt)}</dd></div>
                 <div><dt>STARTED</dt><dd>{formatDate(job.startedAt)}</dd></div>
                 <div><dt>FINISHED</dt><dd>{formatDate(job.finishedAt)}</dd></div>
+                {job.jobType === 'imdb_dataset_import' && <>
+                  <div><dt>MODE</dt><dd>{job.input ? job.input.dryRun ? 'Dry run' : 'Live import' : 'Unavailable'}</dd></div>
+                  {job.input && <>
+                    <div><dt>YEARS</dt><dd>{job.input.fromYear} - {job.input.toYear}</dd></div>
+                    <div><dt>MINIMUM IMDb RATING</dt><dd>{job.input.minimumRating}</dd></div>
+                    <div><dt>MINIMUM VOTES</dt><dd>{job.input.minimumVotes}</dd></div>
+                  </>}
+                  <div><dt>ELAPSED</dt><dd>{elapsedSeconds === null || !Number.isFinite(elapsedSeconds) ? 'Not started' : `${elapsedSeconds} s`}</dd></div>
+                  {staging && <>
+                    <div><dt>RATINGS ROWS SCANNED</dt><dd>{counter(staging, 'ratingsRows', 'RatingsRows')}</dd></div>
+                    <div><dt>BASICS ROWS SCANNED</dt><dd>{counter(staging, 'basicsRows', 'BasicsRows')}</dd></div>
+                    <div><dt>RATINGS MATCHED</dt><dd>{counter(staging, 'ratingsMatched', 'RatingsMatched')}</dd></div>
+                    <div><dt>FILTER MATCHES</dt><dd>{counter(staging, 'candidates', 'Candidates')}</dd></div>
+                  </>}
+                  {catalog && <>
+                    <div><dt>EXISTING OR SKIPPED</dt><dd>{counter(catalog, 'existingOrSkipped', 'ExistingOrSkipped')}</dd></div>
+                    <div><dt>{job.input?.dryRun ? 'WOULD INSERT' : 'INSERTED'}</dt><dd>{job.input?.dryRun ? counter(catalog, 'wouldInsert', 'WouldInsert') : counter(catalog, 'inserted', 'Inserted')}</dd></div>
+                    {job.input?.dryRun && breakdown && <>
+                      <div><dt>MOVIE</dt><dd>{counter(breakdown, 'movie', 'movie')}</dd></div>
+                      <div><dt>TV MOVIE</dt><dd>{counter(breakdown, 'tvMovie', 'tvMovie')}</dd></div>
+                      <div><dt>TV SERIES</dt><dd>{counter(breakdown, 'tvSeries', 'tvSeries')}</dd></div>
+                      <div><dt>TV MINI SERIES</dt><dd>{counter(breakdown, 'tvMiniSeries', 'tvMiniSeries')}</dd></div>
+                    </>}
+                  </>}
+                  {typeof job.resultSummary?.stage === 'string' && <div><dt>FAILED STAGE</dt><dd>{formatWords(job.resultSummary.stage)}</dd></div>}
+                  {typeof job.resultSummary?.dataset === 'string' && <div><dt>DATASET</dt><dd>{job.resultSummary.dataset}</dd></div>}
+                </>}
                 {job.jobType === 'rss_scan' && <>
                   <div><dt>FEEDS</dt><dd>{counter(summary, 'feedsProcessed', 'FeedsProcessed')}</dd></div>
                   <div><dt>ENTRIES</dt><dd>{counter(summary, 'entriesSeen', 'EntriesSeen')}</dd></div>
@@ -501,6 +603,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
               </dl>
               {job.jobType === 'imdb_rating_refresh' && job.status === 'succeeded' && typeof (summary.Message ?? summary.message) === 'string'
                 && <p>{String(summary.Message ?? summary.message)}</p>}
+              {job.jobType === 'imdb_dataset_import' && job.status === 'succeeded' && job.input?.dryRun && <p className="section-caption">Preview only. The catalog may change before an import.</p>}
               {enrichmentJobId !== null && (
                 <section aria-label="IMDb catalog enrichment job" className="background-job-state">
                   <strong>IMDb catalog enrichment</strong>
@@ -517,7 +620,7 @@ export function BackgroundIngestionPanel({ mode, onOpenHistory }: BackgroundInge
                   {jobError(job) && <span>{jobError(job)}</span>}
                 </div>
               )}
-              {job.resultSummary && <pre className="background-job-summary">{JSON.stringify(job.resultSummary, null, 2)}</pre>}
+              {job.resultSummary && job.jobType !== 'imdb_dataset_import' && <pre className="background-job-summary">{JSON.stringify(job.resultSummary, null, 2)}</pre>}
               <div>
                 <h3 className="background-job-events-title">Recent events</h3>
                 {events.length === 0 ? <p className="section-caption">No events recorded.</p> : (
