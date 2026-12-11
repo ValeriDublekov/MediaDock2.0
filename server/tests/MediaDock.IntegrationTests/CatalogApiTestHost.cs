@@ -1,6 +1,8 @@
 using System.Net.Http;
+using MediaDock.Application.Epg;
 using MediaDock.Application.Ingestion;
 using MediaDock.Application.Metadata;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
 
 namespace MediaDock.IntegrationTests;
@@ -40,7 +43,8 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? buildMetadata = null,
         IOmdbClientFactory? omdbClientFactory = null,
         IRssFeedTransport? rssFeedTransport = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool enableDispatcher = false)
     {
         var postgres = PostgreSqlTestContainerBuilder.Create(database).Build();
         MediaDockDbContext? db = null;
@@ -54,7 +58,7 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
             db = new MediaDockDbContext(dbOptions);
             await db.Database.MigrateAsync();
 
-            factory = new ApiFactory(postgres.GetConnectionString(), buildMetadata, omdbClientFactory, rssFeedTransport, configureServices);
+            factory = new ApiFactory(postgres.GetConnectionString(), buildMetadata, omdbClientFactory, rssFeedTransport, configureServices, enableDispatcher);
             var client = factory.CreateClient();
             return new CatalogApiTestHost(postgres, db, factory, client);
         }
@@ -84,7 +88,8 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? buildMetadata,
         IOmdbClientFactory? omdbClientFactory,
         IRssFeedTransport? rssFeedTransport,
-        Action<IServiceCollection>? configureServices) : WebApplicationFactory<Program>
+        Action<IServiceCollection>? configureServices,
+        bool enableDispatcher) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -92,7 +97,8 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
             {
                 var values = new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:MediaDock"] = connectionString
+                    ["ConnectionStrings:MediaDock"] = connectionString,
+                    ["BackgroundJobs:DispatcherEnabled"] = enableDispatcher ? "true" : "false"
                 };
                 if (buildMetadata is not null)
                 {
@@ -105,10 +111,11 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
                 configuration.AddInMemoryCollection(values);
             });
 
-            if (omdbClientFactory is not null || rssFeedTransport is not null || configureServices is not null)
-            {
                 builder.ConfigureTestServices(services =>
-                {
+            {
+                    if (!enableDispatcher) services.RemoveAll<IHostedService>();
+                    services.RemoveAll<IEpgSource>();
+                    services.AddSingleton<IEpgSource, OfflineEpgSource>();
                     if (omdbClientFactory is not null)
                     {
                         services.RemoveAll<IOmdbClientFactory>();
@@ -121,8 +128,13 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
                         services.AddSingleton<IRssFeedTransport>(rssFeedTransport);
                     }
                     configureServices?.Invoke(services);
-                });
-            }
+            });
         }
+    }
+
+    private sealed class OfflineEpgSource : IEpgSource
+    {
+        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default) =>
+            throw new InvalidDataException("EPG is unavailable in this test host.");
     }
 }

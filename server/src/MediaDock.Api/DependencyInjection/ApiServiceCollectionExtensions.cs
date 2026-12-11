@@ -19,6 +19,7 @@ using MediaDock.Api.Recommendations;
 using MediaDock.Api.Sources;
 using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.GoldenGlobes;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.Persistence;
@@ -73,6 +74,12 @@ public static class ApiServiceCollectionExtensions
 			client.Timeout = Timeout.InfiniteTimeSpan);
 		services.AddScoped<BackgroundJobApiService>();
 		services.AddScoped<BackgroundJobScheduler>();
+		services.AddScoped<EpgJobQueue>();
+		services.AddScoped<EpgFixtureImporter>();
+		services.AddScoped<EpgSummaryReader>();
+		services.AddScoped<EpgRefreshService>();
+		services.AddScoped<EpgMaintenanceService>();
+		services.AddScoped<IEpgSource, HarryGgSource>();
 		services.AddScoped<RecoveryPilotService>();
 		services.AddSingleton<Func<PostgresGeminiQuotaLimiter, TimeProvider, string, string, GeminiQuotaLimits, GeminiRecoveryRecommendationAdapter>>(
 			provider => (limiter, clock, model, key, limits) => GeminiRecoveryRecommendationAdapter.Create(limiter, clock, true, model, key, limits,
@@ -84,6 +91,7 @@ public static class ApiServiceCollectionExtensions
 		services.AddKeyedScoped<IBackgroundJobHandler, GoldenGlobeImportBackgroundJobHandler>("golden_globe_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbTitleImportBackgroundJobHandler>("imdb_title_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbRatingRefreshBackgroundJobHandler>("imdb_rating_refresh");
+		services.AddKeyedScoped<IBackgroundJobHandler, EpgRefreshBackgroundJobHandler>("epg_refresh");
 		services.AddKeyedScoped<IBackgroundJobHandler, ImdbDatasetImportBackgroundJobHandler>("imdb_dataset_import");
 		services.AddKeyedScoped<IBackgroundJobHandler, OscarEnrichmentBackgroundJobHandler>("oscar_enrichment");
 		services.AddKeyedScoped<IBackgroundJobHandler, GoldenGlobeEnrichmentBackgroundJobHandler>("golden_globe_enrichment");

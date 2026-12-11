@@ -16,6 +16,7 @@ Start here for work in this repository. Use the [local operations runbook](../..
 | Golden Globes IMDb imports | [Import procedure](GOLDEN_GLOBES_IMPORT.md) for page capture, category scope, audit output, and the reusable SQL template. |
 | Persistence | [Data contracts](DATA_CONTRACTS.md) for canonical ownership and migration cautions; [Data schema](DATA_SCHEMA.md) for entities and constraints; [Data behavior](DATA_BEHAVIOR.md) for transactions and idempotency; [Architecture](ARCHITECTURE.md) for cross-layer flows. |
 | Background ingestion | [Architecture](ARCHITECTURE.md) for the API-hosted queue, dispatcher, and scheduler; [operations and jobs API](API_OPERATIONS_AND_JOBS.md) for job routes. Verify production rollout on the host; repository source and documentation do not prove what is deployed. |
+| TV guide and HarryGG ingestion | [Implementation plan](plans/tv-guide-harrygg.md) for database-seeded channels, title and episode identity, programme history, and import diagnostics. |
 | AI-assisted RSS match recovery | [Implementation plan](plans/rss-ai-match-recovery.md) for batched Gemini recommendations, bounded OMDb retries, verified candidate selection, and the free-tier eligibility gate. |
 | IMDb rating refresh | [Implementation plan](plans/imdb-rating-refresh.md) for the weekly refresh of existing current- and previous-year titles. |
 | Manual IMDb dataset import | [Implementation plan](plans/imdb-manual-dataset-import.md) for filtered, insert-only imports and dry-run previews. |

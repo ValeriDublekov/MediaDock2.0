@@ -29,12 +29,14 @@ Store temporary command output and generated inspection artifacts under the repo
 - Minimize tool and approval overhead: prefer workspace file/search tools for read-only inspection, batch related safe terminal actions and final checks into one concise invocation, and keep command output bounded. Do not repeat a passing check without a change or required gate, and never bypass an approval prompt.
 - If a test fails, start with the runner summary. Read only the relevant excerpt from the reported artifact, fix the cause, and rerun the same focused command. Do not repeat a passing suite without a source change or a required gate.
 - At handoff, identify relevant unstaged task changes and, when useful, suggest the next `git add <paths>`, commit, and `git push` steps. Include relevant unstaged files in the suggested staging paths. Do not stage, commit, or push unless explicitly requested.
-- Stop when the task-specific checks and required repository gates pass. Report what changed, checks run, and any blocker; do not add a retrospective to routine or single-step work.
+- Before ending an implementation turn, check every requested phase against its acceptance criteria. Passing checks for a partial slice do not complete the task. Continue with the next authorized step unless the user pauses the work or a concrete blocker prevents further progress. Complexity alone is not a blocker. Do not mark an incomplete implementation as complete.
+- Report a blocker as soon as it affects progress: name the failed or unavailable prerequisite, the evidence, what it blocks, and the exact action or decision needed from the user, if any. Continue independent work. Do not treat a gate for live access, deployment, or optional verification as a blocker for authorized offline work.
 
 ## Plan Files
 
 - Keep short and single-phase tasks in one task or plan. Do not create a progress file just to record commands.
 - For work spanning multiple sessions or multiple independently verifiable phases, use one master plan with the goal, constraints, dependencies, phase links, and acceptance criteria.
 - Add a phase file only when that phase needs its own tasks, checks, or exit criteria. Add one concise progress file only for multi-session work; track the active phase, completed checks, blockers, and next action without copying the plan.
+- When multi-phase work must stop unfinished, record a resume checkpoint in the existing plan or progress tracker and link to it in the final response. Include completed work and relevant paths, unmet acceptance criteria, exact checks run and their outcomes, the stop reason (or explicitly no external blocker), and the first actionable step with its verification command. Do not rely on chat history for resumption.
 - At session start, inspect the worktree and read the master, active phase, progress tracker if present, and relevant task documentation. Read other phase files only when a dependency requires them.
 - Mention workflow friction only when it is concrete and actionable. Report approval prompts only when directly observed; do not estimate token savings or require a retrospective for every task.

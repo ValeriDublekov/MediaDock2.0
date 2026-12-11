@@ -233,12 +233,24 @@ read-only socket-directory mount. The local Compose default is
 and deployment buttons cannot start a run.
 
 The panel polls while a run is active and shows the last result, deployed SHA,
-gate/recovery markers, and recent unit output. **Check and deploy now** starts
+gate/recovery markers, and up to 40 timestamped journal lines from the latest
+systemd invocation only. The staging gate reports the active test/build stage
+and its duration; full gate logs remain root-only under `/var/log`. The panel
+waits for the new invocation before displaying its output. **Check and deploy now** starts
 the normal runner immediately; if GitHub `main` is already deployed it is a
 no-op. **Retry failed gate** clears only a valid staging-gate failure marker
 and then starts the runner. It does not bypass the staging gate or the shared
 operation lock. A `deploy-failed` marker disables scheduled and manual starts;
 use the recovery procedure below instead of retrying.
+
+The installed deployment-control service is not refreshed automatically. After
+an approved release containing control-service changes, update and restart it
+from the production checkout:
+
+```sh
+sudo install -o root -g root -m 0750 deploy/deploy-control.py /usr/local/sbin/mediadock-next-deploy-control
+sudo systemctl restart mediadock-next-deploy-control.service
+```
 
 For a new host, install the files and host-only bind configuration, but keep
 the timer disabled until the clean-main gate and unit validation have passed:

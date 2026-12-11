@@ -35,7 +35,8 @@ public sealed record DeploymentStatusResponse(
     string? GateFailedSha,
     bool RecoveryRequired,
     string? FailureTargetSha,
-    IReadOnlyList<string> RecentOutput);
+    IReadOnlyList<string> RecentOutput,
+    string? InvocationId = null);
 
 public sealed record DeploymentActionRequest(string Action);
 

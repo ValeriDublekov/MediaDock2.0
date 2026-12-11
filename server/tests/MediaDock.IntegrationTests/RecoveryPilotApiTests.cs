@@ -60,7 +60,7 @@ public sealed class RecoveryPilotApiTests
                             var envelope = JsonSerializer.Serialize(new { candidates = new[] { new { finishReason = "STOP", content = new { parts = new[] { new { text = result } } } } }, diagnostic = "fixture-gemini-key fixture-omdb-key" });
                             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(envelope) };
                         }), true, model, key, limits));
-            });
+            }, enableDispatcher: true);
         var db = host.Db;
         var source = new Source { StableKey = "live-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed", IsEnabled = false };
         db.Sources.Add(source);
@@ -136,7 +136,7 @@ public sealed class RecoveryPilotApiTests
     public async Task FixtureJobProposalSurvivesReloadAndRequiresManualConfirmation()
     {
         await using var host = await CatalogApiTestHost.CreateAsync("mediadock_recovery_pilot_api_test",
-            new Dictionary<string, string?> { ["RecoveryPilot:FixtureEnabled"] = "true" });
+            new Dictionary<string, string?> { ["RecoveryPilot:FixtureEnabled"] = "true" }, enableDispatcher: true);
         var db = host.Db;
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "pilot", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed", IsEnabled = false };
@@ -182,7 +182,7 @@ public sealed class RecoveryPilotApiTests
     public async Task MissingAndStaleFixtureResultsRemainUnresolved()
     {
         await using var host = await CatalogApiTestHost.CreateAsync("mediadock_recovery_pilot_stale_test",
-            new Dictionary<string, string?> { ["RecoveryPilot:FixtureEnabled"] = "true" });
+            new Dictionary<string, string?> { ["RecoveryPilot:FixtureEnabled"] = "true" }, enableDispatcher: true);
         var db = host.Db;
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "pilot-stale", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed", IsEnabled = false };

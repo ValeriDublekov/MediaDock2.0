@@ -122,6 +122,9 @@ internal static class ApiRateLimiting
         if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
         {
             return path.StartsWithSegments("/api/catalog")
+                || path.Equals("/api/epg/summary", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/api/epg/coverage", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWithSegments("/api/epg/titles")
                 || path.StartsWithSegments("/api/oscars")
                 || path.StartsWithSegments("/api/golden-globes")
                 || path.StartsWithSegments("/api/movie-awards")

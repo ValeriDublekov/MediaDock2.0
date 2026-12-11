@@ -56,6 +56,7 @@ def deployment_status() -> dict[str, object]:
         "ExecMainStatus",
         "ExecMainStartTimestamp",
         "ExecMainExitTimestamp",
+        "InvocationID",
     ]
     try:
         result = run_command(["systemctl", "show", DEPLOY_UNIT, "--property=" + ",".join(properties)])
@@ -67,11 +68,20 @@ def deployment_status() -> dict[str, object]:
     except (OSError, subprocess.TimeoutExpired):
         unit_state = {"ActiveState": "unknown", "SubState": "unknown", "Result": "unknown"}
 
-    try:
-        journal = run_command(["journalctl", "-u", DEPLOY_UNIT, "-n", "40", "--no-pager", "-o", "cat"])
-        recent_output = journal.stdout.splitlines()[-40:] if journal.returncode == 0 else []
-    except (OSError, subprocess.TimeoutExpired):
-        recent_output = []
+    recent_output = []
+    invocation_id = unit_state.get("InvocationID", "")
+    valid_invocation = len(invocation_id) == 32 and all(
+        char in "0123456789abcdefABCDEF" for char in invocation_id
+    )
+    if valid_invocation:
+        try:
+            journal = run_command([
+                "journalctl", "-u", DEPLOY_UNIT, "_SYSTEMD_INVOCATION_ID=" + invocation_id,
+                "-n", "40", "--no-pager", "-o", "short-iso",
+            ])
+            recent_output = journal.stdout.splitlines()[-40:] if journal.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
     failure_path = STATE_DIR / "deploy-failed"
     failure = read_key_values(failure_path)
@@ -93,6 +103,7 @@ def deployment_status() -> dict[str, object]:
         "recoveryRequired": failure_path.exists() or failure_path.is_symlink(),
         "failureTargetSha": failure_target,
         "recentOutput": recent_output,
+        "invocationId": invocation_id if valid_invocation else None,
     }
 
 

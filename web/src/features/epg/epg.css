@@ -1,0 +1,24 @@
+.epg-view { display: grid; gap: 1rem; }
+.epg-toolbar, .epg-actions, .epg-history-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.epg-status { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.epg-toolbar .button, .epg-title { display: inline-flex; align-items: center; gap: .4rem; }
+.epg-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
+.epg-filters input, .epg-filters select { min-width: 0; width: 100%; }
+.epg-actions { justify-content: flex-start; }
+.epg-table-wrap { overflow-x: auto; }
+.epg-table { width: 100%; border-collapse: collapse; text-align: left; }
+.epg-table th, .epg-table td { padding: .7rem; border-bottom: 1px solid var(--border, #ccc); vertical-align: top; }
+.epg-table th:last-child, .epg-table td:last-child { text-align: right; }
+.epg-table td select { display: block; max-width: 100%; margin-top: .4rem; }
+.epg-title { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; font-weight: 600; text-align: left; padding: 0; }
+.epg-title svg { flex: none; }
+.epg-badge { display: block; font-size: .8rem; margin-top: .3rem; }
+.epg-airings { list-style: none; margin: 0; padding: 0 0 0 1.5rem; display: grid; gap: .6rem; }
+.epg-airings p { max-width: 70ch; }
+.epg-coverage, .epg-history { border-top: 1px solid var(--border, #ccc); padding-top: .75rem; }
+.epg-coverage h2, .epg-history h2 { font-size: 1.1rem; }
+.epg-coverage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .5rem 1rem; max-height: 24rem; overflow: auto; }
+.epg-coverage-grid > div { display: grid; padding: .5rem 0; border-bottom: 1px solid var(--border, #ccc); }
+.epg-history-row { padding: .5rem 0; border-bottom: 1px solid var(--border, #ccc); }
+.epg-history pre, .epg-history dd { overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 600px) { .epg-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .epg-table { min-width: 520px; } }

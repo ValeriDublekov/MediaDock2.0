@@ -21,6 +21,32 @@ namespace MediaDock.IntegrationTests;
 public sealed class BackgroundJobApiTests
 {
     [Fact]
+    public async Task EpgRefreshRequestsReuseActiveJob()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_job_api").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options)) { await db.Database.MigrateAsync(); }
+        using var factory = new BackgroundJobsApiFactory(connectionString);
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/background-jobs/epg-refresh/latest")).StatusCode);
+        var first = await client.PostAsync("/api/background-jobs/epg-refresh", null);
+        var second = await client.PostAsync("/api/background-jobs/epg-refresh", null);
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        var firstJob = await first.Content.ReadFromJsonAsync<AcceptedJob>();
+        var secondJob = await second.Content.ReadFromJsonAsync<AcceptedJob>();
+        Assert.Equal(firstJob!.Id, secondJob!.Id);
+        var latest = await client.GetFromJsonAsync<BackgroundJobResponse>("/api/background-jobs/epg-refresh/latest");
+        Assert.Equal(firstJob.Id, latest!.Id);
+        using var history = await client.GetAsync("/api/background-jobs/epg-refresh/history?page=1&pageSize=1");
+        using var historyJson = JsonDocument.Parse(await history.Content.ReadAsStringAsync());
+        Assert.Equal(1, historyJson.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/background-jobs/epg-refresh/history?page=0")).StatusCode);
+    }
+
+    [Fact]
     public async Task FailedEntryRecheckQueuesUnderTheRssScanLock()
     {
         await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_failed_recheck_api_test").Build();

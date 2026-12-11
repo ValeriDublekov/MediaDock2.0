@@ -5,6 +5,7 @@ using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using MediaDock.Api.Common;
 
 namespace MediaDock.Api.BackgroundJobs;
 
@@ -78,6 +79,29 @@ internal sealed class BackgroundJobApiService(
             .ThenByDescending(item => item.Id)
             .FirstOrDefaultAsync(cancellationToken);
         return job is null ? null : ToResponse(job);
+    }
+
+    public async Task<BackgroundJobResponse?> GetLatestEpgRefreshAsync(CancellationToken cancellationToken)
+    {
+        var job = await dbContext.BackgroundJobs.AsNoTracking()
+            .Where(item => item.JobType == "epg_refresh")
+            .OrderByDescending(item => item.Status == "queued" || item.Status == "running")
+            .ThenByDescending(item => item.EnqueuedAt)
+            .ThenByDescending(item => item.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return job is null ? null : ToResponse(job);
+    }
+
+    public async Task<PageResponse<BackgroundJobResponse>> GetEpgRefreshHistoryAsync(int page, int pageSize, CancellationToken cancellationToken)
+    {
+        if (page is < 1 or > 1000000 || pageSize is < 1 or > 100)
+            throw ValidationError("page", "Invalid pagination.");
+        var query = dbContext.BackgroundJobs.AsNoTracking().Where(item => item.JobType == "epg_refresh");
+        var count = await query.CountAsync(cancellationToken);
+        var jobs = await query.OrderByDescending(item => item.EnqueuedAt).ThenByDescending(item => item.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(cancellationToken);
+        return new PageResponse<BackgroundJobResponse>(jobs.Select(ToResponse).ToArray(), page, pageSize, count,
+            (int)Math.Ceiling((double)count / pageSize));
     }
 
     public async Task<BackgroundJobResponse?> GetLatestImdbDatasetImportAsync(CancellationToken cancellationToken)

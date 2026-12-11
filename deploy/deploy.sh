@@ -163,7 +163,6 @@ target_sha=''
 staging_dir=''
 gate_log=''
 gate_failure_tmp=''
-gate_failed=0
 
 cleanup() {
     status=$?
@@ -176,9 +175,6 @@ cleanup() {
     if (( status != 0 )); then
         printf '%s deployment failed; production was not automatically rolled back. old_sha=%s target_sha=%s\n' \
             "$(date --iso-8601=seconds)" "$previous_sha" "$target_sha" | tee -a "$log_file" >&2
-        if (( gate_failed )); then
-            tail -n 80 "$gate_log" >&2 || true
-        fi
     fi
     exit "$status"
 }
@@ -237,6 +233,7 @@ if [[ ! -f "$state_file" ]]; then
     install -o root -g mediadock -m 0640 "$state_tmp" "$state_file"
     rm -f -- "$state_tmp"
 fi
+printf 'Checking GitHub main for a new deployment.\n'
 runuser -u mediadock -- git -C "$app_root" fetch --prune origin "$branch"
 target_sha="$(runuser -u mediadock -- git -C "$app_root" rev-parse "origin/$branch")"
 if [[ "$target_sha" == "$previous_sha" ]]; then
@@ -274,6 +271,7 @@ if [[ -e "$staging_dir" ]]; then
     exit 1
 fi
 
+printf 'Preparing staging checkout for %s.\n' "$target_sha"
 runuser -u mediadock -- git -C "$app_root" worktree add --detach "$staging_dir" "$target_sha"
 if [[ -e "$staging_dir/.env" ]]; then
     printf 'The staging checkout contains a production environment file.\n' >&2
@@ -286,9 +284,9 @@ fi
 
 gate_log="/var/log/mediadock-next-gate-$target_tag.log"
 install -o root -g root -m 0600 /dev/null "$gate_log"
+printf 'Running staging gate for %s.\n' "$target_sha"
 if ! runuser -u mediadock -g docker -- env -u DOCKER_CONFIG HOME=/var/lib/mediadock DEPLOY_COMMIT="$target_sha" \
-    bash "$staging_dir/deploy/test.sh" > "$gate_log" 2>&1; then
-    gate_failed=1
+    bash "$staging_dir/deploy/test.sh" 2>&1 | tee -a "$gate_log"; then
     gate_failure_tmp="$(mktemp "${gate_failure_file}.XXXXXX")"
     printf '%s\n' "$target_sha" > "$gate_failure_tmp"
     install -o root -g mediadock -m 0640 "$gate_failure_tmp" "$gate_failure_file"
@@ -313,11 +311,13 @@ commit_timestamp="$(runuser -u mediadock -- git -C "$staging_dir" show -s --form
 commit_timestamp_utc="$(date --utc --date="$commit_timestamp" '+%Y-%m-%dT%H:%M:%SZ')"
 commit_date_utc="${commit_timestamp_utc:0:10}"
 build_version="${commit_date_utc//-/.}+${target_sha:0:7}"
+printf 'Building production API image for %s.\n' "$target_sha"
 env API_IMAGE="$api_image" \
     MEDIADOCK_VERSION="$build_version" MEDIADOCK_COMMIT_SHA="$target_sha" \
     MEDIADOCK_COMMIT_DATE_UTC="$commit_timestamp_utc" \
     docker compose "${compose_args[@]}" build api
 
+printf 'Creating and validating the pre-migration database backup.\n'
 backup_started_at="$(date +%s)"
 systemctl start mediadock-next-backup.service
 if [[ "$(systemctl show mediadock-next-backup.service --property=Result --value)" != success ]]; then
@@ -351,6 +351,7 @@ printf 'target_sha=%s\nprevious_sha=%s\npre_migration_dump=%s\ncreated_at=%s\n' 
 install -o root -g mediadock -m 0640 "$marker_tmp" "$failure_marker"
 rm -f -- "$marker_tmp"
 
+printf 'Stopping the API and applying database migrations.\n'
 env API_IMAGE="$api_image" \
     docker compose "${compose_args[@]}" stop api
 env API_IMAGE="$api_image" \
@@ -359,6 +360,7 @@ env API_IMAGE="$api_image" \
     docker compose "${compose_args[@]}" up -d --no-build api
 systemctl restart mediadock-next-firewall.service
 
+printf 'Checking API readiness and deployed image.\n'
 health_url="http://$APP_BIND_ADDRESS:$APP_PORT/health/ready"
 curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 10 \
     "$health_url" -o /dev/null

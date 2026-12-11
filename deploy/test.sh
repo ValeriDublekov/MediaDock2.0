@@ -61,16 +61,20 @@ DOCKER_SOCKET_GID="$(stat -c '%g' "$DOCKER_SOCKET")"
 
 run_logged() {
     local name="$1"
+    local description="$2"
+    shift
     shift
     local log_file="$TEMP_DIR/$name.log"
     local exit_code
+    local started_at=$SECONDS
 
+    printf '[%s] started: %s\n' "$name" "$description"
     if "$@" >"$log_file" 2>&1; then
-        printf '[%s] passed\n' "$name"
+        printf '[%s] passed in %s seconds\n' "$name" "$((SECONDS - started_at))"
         tail -n 12 "$log_file"
     else
         exit_code="$?"
-        printf '[%s] failed; last 120 log lines follow\n' "$name" >&2
+        printf '[%s] failed after %s seconds; last 120 log lines follow\n' "$name" "$((SECONDS - started_at))" >&2
         tail -n 120 "$log_file" >&2
         return "$exit_code"
     fi
@@ -78,17 +82,21 @@ run_logged() {
 
 printf 'Validating commit %s\n' "$APP_COMMIT"
 
-run_logged web docker run --rm \
+web_command=(docker run --rm \
     --user "$HOST_UID:$HOST_GID" \
     --env HOME=/tmp/npm-home \
     --env NO_COLOR=1 \
     --env npm_config_cache=/tmp/npm-cache \
     --mount "type=bind,source=$APP_ROOT/web,target=/workspace" \
     --workdir /workspace \
-    "$NODE_IMAGE" \
-    sh -ec 'npm ci --no-audit --no-fund && npm run lint && npm run test && npm run build'
+    "$NODE_IMAGE" npm)
 
-run_logged dotnet-unit docker run --rm \
+run_logged web-install 'installing web dependencies' "${web_command[@]}" ci --no-audit --no-fund
+run_logged web-lint 'web lint' "${web_command[@]}" run lint
+run_logged web-test 'web tests' "${web_command[@]}" run test
+run_logged web-build 'web production build' "${web_command[@]}" run build
+
+run_logged dotnet-unit '.NET unit tests' docker run --rm \
     --user "$HOST_UID:$HOST_GID" \
     --env HOME=/tmp/dotnet-home \
     --env DOTNET_CLI_HOME=/tmp/dotnet-home \
@@ -100,7 +108,7 @@ run_logged dotnet-unit docker run --rm \
     "$DOTNET_SDK_IMAGE" \
     dotnet test tests/MediaDock.UnitTests/MediaDock.UnitTests.csproj --configuration Release
 
-run_logged dotnet-integration docker run --rm \
+run_logged dotnet-integration '.NET integration tests with PostgreSQL' docker run --rm \
     --network host \
     --user "$HOST_UID:$HOST_GID" \
     --group-add "$DOCKER_SOCKET_GID" \
@@ -119,7 +127,7 @@ run_logged dotnet-integration docker run --rm \
     dotnet test tests/MediaDock.IntegrationTests/MediaDock.IntegrationTests.csproj --configuration Release
 
 pushd "$APP_ROOT" >/dev/null
-run_logged compose-build env \
+run_logged compose-build 'API image build' env \
     POSTGRES_PASSWORD=validation-only \
     API_IMAGE="mediadock-next-api:validation-$APP_TAG" \
     docker compose \

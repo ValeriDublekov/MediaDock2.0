@@ -782,6 +782,7 @@ export interface DeploymentStatus {
   recoveryRequired: boolean
   failureTargetSha: string | null
   recentOutput: string[]
+  invocationId: string | null
 }
 
 export interface DeploymentActionResult {
@@ -800,7 +801,7 @@ export interface ImdbDatasetImportInput {
 
 export interface BackgroundJob {
   id: number
-  jobType: 'rss_scan' | 'oscar_import' | 'golden_globe_import' | 'imdb_title_import' | 'oscar_enrichment' | 'golden_globe_enrichment' | 'golden_globe_manual_refresh' | 'imdb_title_enrichment' | 'imdb_catalog_enrichment' | 'imdb_rating_refresh' | 'imdb_dataset_import'
+  jobType: 'rss_scan' | 'oscar_import' | 'golden_globe_import' | 'imdb_title_import' | 'oscar_enrichment' | 'golden_globe_enrichment' | 'golden_globe_manual_refresh' | 'imdb_title_enrichment' | 'imdb_catalog_enrichment' | 'imdb_rating_refresh' | 'imdb_dataset_import' | 'epg_refresh'
   trigger: 'manual' | 'schedule'
   status: BackgroundJobStatus
   enqueuedAt: string

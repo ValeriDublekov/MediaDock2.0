@@ -301,6 +301,7 @@ describe('App routes', () => {
       'Oscar catalog',
       'Golden Globes catalog',
       'IMDb titles',
+      'ТВ програма',
       'Movie recommendations',
       'Series recommendations',
       'Favorites',

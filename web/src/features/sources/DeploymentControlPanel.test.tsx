@@ -30,6 +30,7 @@ const status: DeploymentStatus = {
   recoveryRequired: false,
   failureTargetSha: null,
   recentOutput: ['Deployment succeeded.'],
+  invocationId: '1'.repeat(32),
 }
 
 describe('DeploymentControlPanel', () => {
@@ -63,6 +64,7 @@ describe('DeploymentControlPanel', () => {
       gateFailedSha: 'b'.repeat(40),
     }).mockResolvedValueOnce({
       ...status,
+      invocationId: '2'.repeat(32),
       recoveryRequired: true,
       failureTargetSha: 'c'.repeat(40),
     })
@@ -73,5 +75,31 @@ describe('DeploymentControlPanel', () => {
 
     expect(await screen.findByText(/Recovery required for cccccccccccc/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Check and deploy now' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('hides the previous output until the new invocation is reported', async () => {
+    render(<DeploymentControlPanel />)
+
+    await screen.findByText('Deployment succeeded.')
+    fireEvent.click(screen.getByRole('button', { name: 'Check and deploy now' }))
+
+    await screen.findByText('Deployment starting')
+    expect(screen.queryByText('Deployment succeeded.')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Check and deploy now' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows output from the new invocation even if it already finished', async () => {
+    vi.mocked(getDeploymentStatus).mockResolvedValueOnce(status).mockResolvedValue({
+      ...status,
+      invocationId: '2'.repeat(32),
+      recentOutput: ['New deployment completed.'],
+    })
+    render(<DeploymentControlPanel />)
+
+    await screen.findByText('Deployment succeeded.')
+    fireEvent.click(screen.getByRole('button', { name: 'Check and deploy now' }))
+
+    await screen.findByText('New deployment completed.')
+    expect(screen.queryByText('Deployment succeeded.')).toBeNull()
   })
 })

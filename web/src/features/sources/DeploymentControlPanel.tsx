@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, getDeploymentStatus, runDeploymentAction } from '../../api/client'
 import type { DeploymentStatus } from '../../api/types'
 
@@ -16,6 +16,8 @@ export function DeploymentControlPanel() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [waitingForStart, setWaitingForStart] = useState(false)
+  const pendingStart = useRef<{ invocationId: string | null; startedAt: string; deadline: number } | null>(null)
   const [refreshToken, setRefreshToken] = useState(0)
 
   useEffect(() => {
@@ -25,6 +27,21 @@ export function DeploymentControlPanel() {
       try {
         const latest = await getDeploymentStatus()
         if (!current) return
+        const pending = pendingStart.current
+        if (pending) {
+          const started = latest.invocationId
+            ? latest.invocationId !== pending.invocationId
+            : Boolean(latest.startedAt && latest.startedAt !== pending.startedAt)
+          if (started || Date.now() >= pending.deadline) {
+            pendingStart.current = null
+            setWaitingForStart(false)
+            if (!started) setActionError('The deployment service has not reported a new run. Check its status on the host.')
+          } else {
+            setStatusError(null)
+            timer = window.setTimeout(() => { void poll() }, 3000)
+            return
+          }
+        }
         setStatus(latest)
         setStatusError(null)
         timer = window.setTimeout(() => { void poll() }, latest.isRunning ? 3000 : 12000)
@@ -52,6 +69,12 @@ export function DeploymentControlPanel() {
     setNotice(null)
     try {
       const result = await runDeploymentAction(action)
+      pendingStart.current = {
+        invocationId: status?.invocationId ?? null,
+        startedAt: status?.startedAt ?? '',
+        deadline: Date.now() + 30000,
+      }
+      setWaitingForStart(true)
       setNotice(result.message)
       setRefreshToken((current) => current + 1)
     } catch (requestError: unknown) {
@@ -73,11 +96,11 @@ export function DeploymentControlPanel() {
         </div>
         <div className="form-actions">
           {status?.gateFailedSha && !status.recoveryRequired && (
-            <button className="button button-secondary" disabled={busy || status.isRunning} onClick={() => { void runAction('retry_failed_gate') }} type="button">
+            <button className="button button-secondary" disabled={busy || waitingForStart || status.isRunning} onClick={() => { void runAction('retry_failed_gate') }} type="button">
               Retry failed gate
             </button>
           )}
-          <button className="button" disabled={busy || status?.isRunning || status?.recoveryRequired} onClick={() => { void runAction('check') }} type="button">
+          <button className="button" disabled={!status || busy || waitingForStart || status.isRunning || status.recoveryRequired} onClick={() => { void runAction('check') }} type="button">
             {busy ? 'Starting...' : 'Check and deploy now'}
           </button>
         </div>
@@ -89,10 +112,10 @@ export function DeploymentControlPanel() {
       {status && (
         <>
           <div className="deployment-status-grid">
-            <div><span className={`state-pill is-${status.isRunning ? 'running' : status.result === 'failed' ? 'failed' : 'muted'}`}>{attemptSummary(status)}</span></div>
+            <div><span className={`state-pill is-${waitingForStart || status.isRunning ? 'running' : status.result === 'failed' ? 'failed' : 'muted'}`}>{waitingForStart ? 'Deployment starting' : attemptSummary(status)}</span></div>
             <p className="section-caption">Live commit: <code>{status.deployedSha?.slice(0, 12) ?? 'Unknown'}</code></p>
-            {status.startedAt && <p className="section-caption">Last started: {status.startedAt}</p>}
-            {status.finishedAt && <p className="section-caption">Last finished: {status.finishedAt}</p>}
+            {!waitingForStart && status.startedAt && <p className="section-caption">Last started: {status.startedAt}</p>}
+            {!waitingForStart && !status.isRunning && status.finishedAt && <p className="section-caption">Last finished: {status.finishedAt}</p>}
           </div>
           {status.gateFailedSha && <p className="form-error">Staging gate failed for <code>{status.gateFailedSha.slice(0, 12)}</code>.</p>}
           {status.recoveryRequired && (
@@ -100,7 +123,7 @@ export function DeploymentControlPanel() {
               Recovery required{status.failureTargetSha ? ` for ${status.failureTargetSha.slice(0, 12)}` : ''}. Automatic and manual deployment are blocked; inspect the host recovery procedure.
             </p>
           )}
-          {status.recentOutput.length > 0 && (
+          {!waitingForStart && status.recentOutput.length > 0 && (
             <details className="deployment-output">
               <summary>Recent deployment output</summary>
               <pre>{status.recentOutput.join('\n')}</pre>

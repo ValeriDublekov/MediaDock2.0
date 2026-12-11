@@ -108,20 +108,37 @@ class DeploymentControlTests(unittest.TestCase):
             "target_sha=" + "e" * 40 + "\n", encoding="ascii"
         )
         command_results = [
-            subprocess.CompletedProcess([], 0, "ActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=1\n", ""),
-            subprocess.CompletedProcess([], 0, "The gate failed\n", ""),
+            subprocess.CompletedProcess([], 0, "ActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=1\nInvocationID=" + "f" * 32 + "\n", ""),
+            subprocess.CompletedProcess([], 0, "2026-12-04T10:00:00+0000 host deploy: The gate failed\n", ""),
         ]
 
         with patch.object(deploy_control, "STATE_DIR", self.state_dir), patch.object(
             deploy_control, "run_command", side_effect=command_results
-        ):
+        ) as run_command:
             status = deploy_control.deployment_status()
 
         self.assertEqual(status["deployedSha"], "c" * 40)
         self.assertEqual(status["gateFailedSha"], "d" * 40)
         self.assertTrue(status["recoveryRequired"])
         self.assertEqual(status["failureTargetSha"], "e" * 40)
-        self.assertEqual(status["recentOutput"], ["The gate failed"])
+        self.assertEqual(status["recentOutput"], ["2026-12-04T10:00:00+0000 host deploy: The gate failed"])
+        self.assertEqual(status["invocationId"], "f" * 32)
+        self.assertIn("_SYSTEMD_INVOCATION_ID=" + "f" * 32, run_command.call_args_list[1].args[0])
+        self.assertIn("short-iso", run_command.call_args_list[1].args[0])
+
+    def test_status_does_not_read_old_output_without_a_valid_invocation(self) -> None:
+        for invocation_id in ("", "not-an-invocation"):
+            with self.subTest(invocation_id=invocation_id), patch.object(
+                deploy_control, "STATE_DIR", self.state_dir
+            ), patch.object(
+                deploy_control, "run_command",
+                return_value=subprocess.CompletedProcess([], 0, "InvocationID=" + invocation_id + "\n", ""),
+            ) as run_command:
+                status = deploy_control.deployment_status()
+
+            self.assertEqual(status["recentOutput"], [])
+            self.assertIsNone(status["invocationId"])
+            self.assertEqual(run_command.call_count, 1)
 
 if __name__ == "__main__":
     unittest.main()

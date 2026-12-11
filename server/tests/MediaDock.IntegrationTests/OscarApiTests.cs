@@ -9,8 +9,11 @@ using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace MediaDock.IntegrationTests;
 
@@ -274,8 +277,10 @@ public sealed class OscarApiTests
             builder.ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:MediaDock"] = connectionString
+                    ["ConnectionStrings:MediaDock"] = connectionString,
+                    ["BackgroundJobs:DispatcherEnabled"] = "false"
                 }));
+            builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
         }
     }
 }

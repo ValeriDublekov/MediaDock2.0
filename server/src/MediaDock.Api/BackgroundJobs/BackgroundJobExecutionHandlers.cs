@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.Text.Json;
 using MediaDock.Application.GoldenGlobes;
 using MediaDock.Application.Ingestion;
@@ -7,6 +8,7 @@ using MediaDock.Application.OscarAwards;
 using MediaDock.Application.PersonalRatings;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.GoldenGlobes;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.OscarAwards;
 using MediaDock.Infrastructure.Persistence;
@@ -34,6 +36,53 @@ internal interface IBackgroundJobHandler
 }
 
 internal sealed record BackgroundJobExecutionResult(string Status, object? Summary = null, string? ErrorCode = null);
+
+internal sealed class EpgRefreshBackgroundJobHandler(EpgRefreshService refresh, TimeProvider timeProvider,
+    ILogger<EpgRefreshBackgroundJobHandler> logger) : IBackgroundJobHandler
+{
+    public async Task<BackgroundJobExecutionResult> ExecuteAsync(BackgroundJobExecutionContext context, CancellationToken cancellationToken)
+    {
+        var traceId = ActivityTraceId.CreateRandom().ToString();
+        logger.LogInformation("Starting EPG refresh job {JobId} with trace {TraceId}.", context.Job.Id, traceId);
+        context.Job.Events.Add(new BackgroundJobEvent
+        {
+            OccurredAt = timeProvider.GetUtcNow(),
+            Level = "information",
+            EventCode = "epg_trace",
+            Message = "EPG refresh trace created.",
+            DataJson = JsonSerializer.Serialize(new { traceId })
+        });
+        await context.SetStageAsync("epg_download", "Downloading and validating the EPG snapshot.", cancellationToken);
+        try
+        {
+            var download = await refresh.RefreshAsync(context.Job.Id, timeProvider.GetUtcNow(), cancellationToken,
+                token => context.SetStageAsync("epg_apply", "Applying the EPG snapshot.", token));
+            var snapshot = download.Snapshot;
+            return new BackgroundJobExecutionResult(snapshot.Rejected.Count > 0 || snapshot.MissingChannels.Count > 0 ? "partial" : "succeeded", new
+            {
+                download.HttpStatus,
+                download.CompressedBytes,
+                download.Sha256,
+                slotCount = snapshot.Slots.Count,
+                channels = snapshot.Slots.GroupBy(item => item.ChannelId).ToDictionary(group => group.Key, group => group.Count()),
+                missingChannels = snapshot.MissingChannels.OrderBy(value => value).ToArray(),
+                rejected = snapshot.Rejected.GroupBy(item => item.Reason).ToDictionary(group => group.Key, group => group.Count())
+            });
+        }
+        catch (HttpRequestException exception)
+        {
+            return new BackgroundJobExecutionResult("failed", new { stage = "epg_download", httpStatus = (int?)exception.StatusCode, error = "EPG download failed." }, "download_failed");
+        }
+        catch (InvalidDataException)
+        {
+            return new BackgroundJobExecutionResult("failed", new { stage = context.Job.CurrentStage, error = "The EPG snapshot could not be applied." }, "invalid_snapshot");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new BackgroundJobExecutionResult("failed", new { stage = "epg_download", error = "EPG download timed out." }, "timeout");
+        }
+    }
+}
 
 internal sealed class ImdbDatasetImportBackgroundJobHandler(
     ImdbDatasetSnapshotService snapshots,

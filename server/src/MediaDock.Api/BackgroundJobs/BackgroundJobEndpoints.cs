@@ -11,6 +11,34 @@ internal static class BackgroundJobEndpoints
 {
     public static WebApplication MapBackgroundJobEndpoints(this WebApplication app, int maximumUploadBytes)
     {
+        app.MapPost("/api/background-jobs/epg-refresh", async (
+            EpgJobQueue queue, TimeProvider timeProvider, IConfiguration configuration, CancellationToken token) =>
+        {
+            var job = await queue.EnqueueAsync(timeProvider.GetUtcNow(), EpgJobQueue.GetDailyTime(configuration), true, token);
+            var statusUrl = $"/api/background-jobs/{job!.Id}";
+            return Results.Accepted(statusUrl, new BackgroundJobAcceptedResponse(job.Id, job.Status, statusUrl));
+        })
+            .WithName("EnqueueEpgRefresh")
+            .WithSummary("Queue or reuse an EPG refresh.")
+            .RequireAuthorization(AccessPolicies.Administrator)
+            .Produces<BackgroundJobAcceptedResponse>(StatusCodes.Status202Accepted);
+
+        app.MapGet("/api/background-jobs/epg-refresh/latest", async (BackgroundJobApiService service, CancellationToken token) =>
+        {
+            var job = await service.GetLatestEpgRefreshAsync(token);
+            return job is null ? Results.NoContent() : Results.Ok(job);
+        })
+            .WithName("GetLatestEpgRefresh")
+            .RequireAuthorization(AccessPolicies.Administrator)
+            .Produces<BackgroundJobResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status204NoContent);
+
+        app.MapGet("/api/background-jobs/epg-refresh/history", async (BackgroundJobApiService service,
+            int? page, int? pageSize, CancellationToken token) =>
+            await service.GetEpgRefreshHistoryAsync(page ?? 1, pageSize ?? 25, token))
+            .WithName("GetEpgRefreshHistory")
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/api/background-jobs/active", async (BackgroundJobApiService service, CancellationToken token) =>
         {
             var job = await service.GetActiveAsync(token);

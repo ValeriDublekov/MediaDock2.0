@@ -9,11 +9,13 @@ using MediaDock.Api.BackgroundJobs;
 using MediaDock.Api.Common;
 using MediaDock.Api.GoldenGlobes;
 using MediaDock.Application.GoldenGlobes;
+using MediaDock.Application.Epg;
 using MediaDock.Application.OscarAwards;
 using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using MediaDock.Infrastructure.GoldenGlobes;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Metadata;
 using MediaDock.Infrastructure.OscarAwards;
 using Microsoft.AspNetCore.Hosting;
@@ -31,6 +33,92 @@ namespace MediaDock.IntegrationTests;
 [Trait("Category", "Api")]
 public sealed class BackgroundJobExecutionTests
 {
+    [Fact]
+    public async Task ApiHostedDispatcherExecutesEpgRefreshFromOfflineSource()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_execution").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var db = new MediaDockDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+        }
+
+        using var factory = new BackgroundJobsApiFactory(connectionString, epgSource: new EpgOfflineSource());
+        using var client = factory.CreateClient();
+        BackgroundJob? completed = null;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            await using var check = new MediaDockDbContext(options);
+            completed = await check.BackgroundJobs.AsNoTracking().FirstOrDefaultAsync(job => job.JobType == "epg_refresh");
+            if (completed?.Status is "succeeded" or "partial" or "failed") break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.Equal("succeeded", completed?.Status);
+        Assert.Equal("schedule", completed?.Trigger);
+        await using var verify = new MediaDockDbContext(options);
+        Assert.Equal(completed!.Id, (await verify.EpgAirings.SingleAsync()).LastImportJobId);
+        var trace = await verify.BackgroundJobEvents.SingleAsync(item => item.JobId == completed.Id && item.EventCode == "epg_trace");
+        Assert.False(string.IsNullOrWhiteSpace(JsonDocument.Parse(trace.DataJson!).RootElement.GetProperty("traceId").GetString()));
+    }
+
+    [Fact]
+    public async Task EpgDownloadFailureKeepsExistingDataAndReturnsSafeDiagnostics()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_failure").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using (var db = new MediaDockDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+            var source = new EpgOfflineSource();
+            var job = new BackgroundJob { JobType = "epg_refresh", Trigger = "manual", Status = "queued", EnqueuedAt = DateTimeOffset.UtcNow };
+            db.BackgroundJobs.Add(job);
+            await db.SaveChangesAsync();
+            await new EpgRefreshService(db, source, new EpgFixtureImporter(db)).RefreshAsync(job.Id, DateTimeOffset.UtcNow);
+            job.Status = "succeeded";
+            job.StartedAt = job.EnqueuedAt;
+            job.FinishedAt = job.EnqueuedAt;
+            await db.SaveChangesAsync();
+        }
+        var afterDailyTime = new DateTimeOffset(DateTime.UtcNow.Date.AddHours(12), TimeSpan.Zero);
+        using var factory = new BackgroundJobsApiFactory(connectionString, timeProvider: new FixedTimeProvider(afterDailyTime), epgSource: new EpgFailingSource());
+        using var client = factory.CreateClient();
+        BackgroundJob? failed = null;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            await using var check = new MediaDockDbContext(options);
+            failed = await check.BackgroundJobs.AsNoTracking().FirstOrDefaultAsync(job => job.JobType == "epg_refresh" && job.Status == "failed");
+            if (failed is not null) break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+        Assert.NotNull(failed);
+        Assert.Equal("download_failed", failed.ErrorCode);
+        Assert.Contains("503", failed.ResultSummary);
+        Assert.DoesNotContain("private transport detail", failed.ResultSummary);
+        await using var verify = new MediaDockDbContext(options);
+        Assert.Single(await verify.EpgAirings.ToArrayAsync());
+    }
+
+    private sealed class EpgOfflineSource : IEpgSource
+    {
+        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default)
+        {
+            var start = DateTimeOffset.UtcNow.AddDays(1);
+            var slot = new EpgSlot("btv.bg", start, start.AddHours(1), "Film", null, EpgTitleParser.Parse("Film"));
+            return Task.FromResult(new EpgDownloadResult(new EpgSnapshot([slot], [], new HashSet<string>()), 200, 1, "fixture"));
+        }
+    }
+
+    private sealed class EpgFailingSource : IEpgSource
+    {
+        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("private transport detail", null, HttpStatusCode.ServiceUnavailable);
+    }
+
     [Fact]
     public async Task ImdbRatingRefreshSchedulerCoalescesMissedSlotsAndWaitsForActiveJob()
     {
@@ -1370,7 +1458,8 @@ public sealed class BackgroundJobExecutionTests
         TimeProvider? timeProvider = null,
         byte[]? imdbSnapshot = null,
         (byte[] Ratings, byte[] Basics)? imdbDatasetSnapshots = null,
-        string? stagingDirectory = null) : WebApplicationFactory<Program>
+        string? stagingDirectory = null,
+        IEpgSource? epgSource = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -1382,6 +1471,8 @@ public sealed class BackgroundJobExecutionTests
                 }));
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<IEpgSource>();
+                services.AddSingleton<IEpgSource>(epgSource ?? new EpgOfflineSource());
                 if (stagingDirectory is not null)
                 {
                     services.RemoveAll<ImdbDatasetSnapshotOptions>();

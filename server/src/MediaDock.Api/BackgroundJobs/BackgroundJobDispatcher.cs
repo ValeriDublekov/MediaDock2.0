@@ -3,6 +3,7 @@ using System.Text.Json;
 using MediaDock.Application.Ingestion;
 using MediaDock.Infrastructure.Ingestion;
 using MediaDock.Infrastructure.Metadata;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -77,6 +78,17 @@ internal sealed class BackgroundJobDispatcher(
 
             if (!(environment.IsDevelopment() && configuration.GetValue<bool>("RecoveryPilot:FixtureEnabled")))
             {
+                try
+                {
+                    await services.GetRequiredService<EpgMaintenanceService>().CleanupIfDueAsync(timeProvider.GetUtcNow(), stoppingToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "EPG retention cleanup failed.");
+                    dbContext.ChangeTracker.Clear();
+                }
+                await services.GetRequiredService<EpgJobQueue>().EnqueueAsync(timeProvider.GetUtcNow(),
+                    EpgJobQueue.GetDailyTime(configuration), false, stoppingToken);
                 await services.GetRequiredService<BackgroundJobScheduler>().EnqueueDueSlotAsync(stoppingToken);
             }
             var job = await ClaimNextAsync(dbContext, timeProvider.GetUtcNow(), stoppingToken);
@@ -277,6 +289,8 @@ internal sealed class BackgroundJobDispatcher(
             job.ProgressUpdatedAt = now;
             job.ResultSummary = job.JobType == "imdb_title_enrichment"
                 ? null
+                : job.JobType == "epg_refresh"
+                ? JsonSerializer.Serialize(new { stage = failedStage, error = "EPG refresh failed. Check the server logs for details." })
                 : job.JobType == "imdb_dataset_import"
                 ? JsonSerializer.Serialize(new { stage = failedStage, error = errorCode switch
                     {

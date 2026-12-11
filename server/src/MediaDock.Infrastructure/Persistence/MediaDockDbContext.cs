@@ -45,6 +45,13 @@ public sealed class MediaDockDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<ExternalIdentity> ExternalIdentities => Set<ExternalIdentity>();
     public DbSet<RegistrationRequest> RegistrationRequests => Set<RegistrationRequest>();
+    public DbSet<EpgChannel> EpgChannels => Set<EpgChannel>();
+    public DbSet<EpgTitle> EpgTitles => Set<EpgTitle>();
+    public DbSet<EpgTitleKey> EpgTitleKeys => Set<EpgTitleKey>();
+    public DbSet<EpgTitleObservation> EpgTitleObservations => Set<EpgTitleObservation>();
+    public DbSet<EpgEpisode> EpgEpisodes => Set<EpgEpisode>();
+    public DbSet<EpgAiring> EpgAirings => Set<EpgAiring>();
+    public DbSet<EpgChannelDayCoverage> EpgChannelDayCoverage => Set<EpgChannelDayCoverage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

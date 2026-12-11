@@ -26,6 +26,7 @@ public sealed class DeploymentControlApiTests
         var status = await statusResponse.Content.ReadFromJsonAsync<DeploymentStatusResponse>();
         Assert.NotNull(status);
         Assert.Equal(new string('a', 40), status.DeployedSha);
+        Assert.Equal(new string('b', 32), status.InvocationId);
 
         using var invalidResponse = await client.PostAsJsonAsync(
             "/api/deployment/run", new DeploymentActionRequest("run-arbitrary-command"));
@@ -112,7 +113,8 @@ public sealed class DeploymentControlApiTests
                     null,
                     false,
                     null,
-                    ["Deployment succeeded."]);
+                    ["Deployment succeeded."],
+                    new string('b', 32));
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(status) };
             }
 

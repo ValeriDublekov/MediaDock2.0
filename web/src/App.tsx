@@ -19,8 +19,9 @@ import { UsersView } from './features/users/UsersView'
 import { RecommendationSettingsView } from './features/recommendations/RecommendationSettingsView'
 import { RecommendationsView, type RecommendationResultCount } from './features/recommendations/RecommendationsView'
 import { MovieTablesDashboardView } from './features/dashboard/MovieTablesDashboardView'
+import { EpgView } from './features/epg/EpgView'
 
-type Section = 'catalog' | 'oscar' | 'golden-globes' | 'imdb-titles' | 'favorites' | 'account' | 'administration'
+type Section = 'catalog' | 'oscar' | 'golden-globes' | 'imdb-titles' | 'epg' | 'favorites' | 'account' | 'administration'
 const anonymousBrowsingStorageKey = 'mediadock.anonymous-browsing'
 
 const sections: { id: Section; path: string; label: string }[] = [
@@ -28,6 +29,7 @@ const sections: { id: Section; path: string; label: string }[] = [
   { id: 'oscar', path: '/oscar', label: 'Oscar catalog' },
   { id: 'golden-globes', path: '/golden-globes', label: 'Golden Globes catalog' },
   { id: 'imdb-titles', path: '/imdb-titles', label: 'IMDb titles' },
+  { id: 'epg', path: '/tv-guide', label: 'ТВ програма' },
   { id: 'favorites', path: '/favorites', label: 'Favorites' },
 ]
 
@@ -36,6 +38,7 @@ const catalogNavigation = [
   { path: '/oscar', label: 'Oscar catalog' },
   { path: '/golden-globes', label: 'Golden Globes catalog' },
   { path: '/imdb-titles', label: 'IMDb titles' },
+  { path: '/tv-guide', label: 'ТВ програма' },
 ]
 
 const administrationPages = [
@@ -122,6 +125,7 @@ const sectionContent: Record<Section, { eyebrow: string; title: string; descript
     title: 'IMDb titles',
     description: '',
   },
+  epg: { eyebrow: '', title: 'ТВ програма', description: '' },
   favorites: {
     eyebrow: '',
     title: 'Favorites',
@@ -560,6 +564,7 @@ function AppContent() {
             <Route path="/oscar" element={<OscarCatalogView />} />
             <Route path="/golden-globes" element={<GoldenGlobeCatalogView />} />
             <Route path="/imdb-titles" element={<ImdbTitlesCatalogView canDeleteTitles={isAdmin} hasActiveAccount={Boolean(isActiveAccount)} />} />
+            <Route path="/tv-guide" element={<EpgView isAdmin={isAdmin || isAnonymousOpenMode} />} />
             <Route path="/favorites" element={isActiveAccount
               ? <FavoritesView />
               : <RouteAccessRequired message="Sign in with an active linked account to view favorites." title="Favorites unavailable" />} />

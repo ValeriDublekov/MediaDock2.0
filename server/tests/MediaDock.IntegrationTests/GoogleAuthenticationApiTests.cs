@@ -329,6 +329,20 @@ public sealed class GoogleAuthenticationApiTests
         using var trigger = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Forbidden, trigger.StatusCode);
 
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/epg/channels")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/epg/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/background-jobs/epg-refresh/latest")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/background-jobs/epg-refresh/history")).StatusCode);
+        using var epgRequest = new HttpRequestMessage(HttpMethod.Post, "/api/background-jobs/epg-refresh");
+        epgRequest.Headers.Add("RequestVerificationToken", token);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(epgRequest)).StatusCode);
+        using var classification = new HttpRequestMessage(HttpMethod.Patch, "/api/epg/titles/1/classification")
+        {
+            Content = JsonContent.Create(new { channelId = 1, type = "show" })
+        };
+        classification.Headers.Add("RequestVerificationToken", token);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(classification)).StatusCode);
+
         using var datasetLatest = await client.GetAsync("/api/background-jobs/imdb-dataset-import/latest");
         Assert.Equal(HttpStatusCode.Forbidden, datasetLatest.StatusCode);
         using var datasetRequest = new HttpRequestMessage(HttpMethod.Post, "/api/background-jobs/imdb-dataset-import")

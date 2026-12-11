@@ -267,6 +267,11 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.HasIndex("Status", "EnqueuedAt")
                         .HasDatabaseName("ix_background_jobs_status_enqueued_at");
 
+                    b.HasIndex(new[] { "JobType" }, "ux_background_jobs_active_epg_refresh")
+                        .IsUnique()
+                        .HasDatabaseName("ux_background_jobs_active_epg_refresh")
+                        .HasFilter("job_type = 'epg_refresh' AND status IN ('queued', 'running')");
+
                     b.HasIndex(new[] { "JobType" }, "ux_background_jobs_active_golden_globe_enrichment")
                         .IsUnique()
                         .HasDatabaseName("ux_background_jobs_active_golden_globe_enrichment")
@@ -306,7 +311,7 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_background_jobs_input_json", "(job_type = 'imdb_dataset_import' AND input_json IS NOT NULL) OR (job_type <> 'imdb_dataset_import' AND input_json IS NULL)");
 
-                            t.HasCheckConstraint("ck_background_jobs_input_type", "(job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import') AND (input_bytes IS NOT NULL OR status IN ('succeeded', 'partial', 'failed'))) OR (job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import') AND input_bytes IS NULL)");
+                            t.HasCheckConstraint("ck_background_jobs_input_type", "(job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import') AND (input_bytes IS NOT NULL OR status IN ('succeeded', 'partial', 'failed'))) OR (job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import', 'epg_refresh') AND input_bytes IS NULL)");
 
                             t.HasCheckConstraint("ck_background_jobs_lifecycle", "(status = 'queued' AND started_at IS NULL AND finished_at IS NULL) OR (status = 'running' AND started_at IS NOT NULL AND finished_at IS NULL) OR (status IN ('succeeded', 'partial', 'failed') AND started_at IS NOT NULL AND finished_at IS NOT NULL)");
 
@@ -316,9 +321,9 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_background_jobs_trigger", "trigger IN ('manual', 'schedule', 'quota_recovery')");
 
-                            t.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import')");
+                            t.HasCheckConstraint("ck_background_jobs_type", "job_type IN ('rss_scan', 'oscar_import', 'golden_globe_import', 'imdb_title_import', 'oscar_enrichment', 'golden_globe_enrichment', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'omdb_quota_recovery', 'rss_match_recovery', 'imdb_dataset_import', 'epg_refresh')");
 
-                            t.HasCheckConstraint("ck_background_jobs_type_trigger", "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'rss_match_recovery', 'imdb_dataset_import') AND trigger = 'manual')");
+                            t.HasCheckConstraint("ck_background_jobs_type_trigger", "(job_type IN ('rss_scan', 'oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment', 'imdb_rating_refresh', 'epg_refresh') AND trigger IN ('manual', 'schedule')) OR (job_type = 'omdb_quota_recovery' AND trigger = 'schedule') OR (job_type IN ('oscar_enrichment', 'golden_globe_enrichment', 'imdb_catalog_enrichment') AND trigger = 'quota_recovery') OR (job_type IN ('oscar_import', 'golden_globe_import', 'imdb_title_import', 'golden_globe_manual_refresh', 'imdb_title_enrichment', 'rss_match_recovery', 'imdb_dataset_import') AND trigger = 'manual')");
                         });
                 });
 
@@ -385,6 +390,450 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .HasName("pk_background_scheduler_state");
 
                     b.ToTable("background_scheduler_state", (string)null);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgAiring", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ChannelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("channel_id");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<long?>("EpisodeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("episode_id");
+
+                    b.Property<long?>("LastImportJobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_import_job_id");
+
+                    b.Property<string>("OriginalTitle")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("original_title");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<long>("TitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("title_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_epg_airings");
+
+                    b.HasIndex("LastImportJobId");
+
+                    b.HasIndex("ChannelId", "StartsAt")
+                        .IsUnique()
+                        .HasDatabaseName("ux_epg_airings_channel_start");
+
+                    b.HasIndex("EpisodeId", "TitleId");
+
+                    b.HasIndex("StartsAt", "ChannelId")
+                        .HasDatabaseName("ix_epg_airings_start_channel");
+
+                    b.HasIndex("TitleId", "ChannelId", "StartsAt")
+                        .HasDatabaseName("ix_epg_airings_title_channel_start");
+
+                    b.ToTable("epg_airings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_epg_airings_interval", "ends_at IS NULL OR ends_at > starts_at");
+
+                            t.HasCheckConstraint("ck_epg_airings_status", "status IN ('active', 'unconfirmed', 'replaced')");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgChannel", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ExternalChannelId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("external_channel_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_epg_channels");
+
+                    b.HasIndex("Source", "ExternalChannelId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_epg_channels_source_external_id");
+
+                    b.ToTable("epg_channels", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1L,
+                            ExternalChannelId = "btv.bg",
+                            IsActive = true,
+                            Name = "bTV",
+                            SortOrder = 1,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 2L,
+                            ExternalChannelId = "nova.bg",
+                            IsActive = true,
+                            Name = "Nova TV",
+                            SortOrder = 2,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 3L,
+                            ExternalChannelId = "diema.bg",
+                            IsActive = true,
+                            Name = "Diema",
+                            SortOrder = 3,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 4L,
+                            ExternalChannelId = "moviestar.bg",
+                            IsActive = true,
+                            Name = "MovieStar",
+                            SortOrder = 4,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 5L,
+                            ExternalChannelId = "kinonova.bg",
+                            IsActive = true,
+                            Name = "KinoNova",
+                            SortOrder = 5,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 6L,
+                            ExternalChannelId = "btvaction.bg",
+                            IsActive = true,
+                            Name = "bTV Action",
+                            SortOrder = 6,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 7L,
+                            ExternalChannelId = "btvcinema.bg",
+                            IsActive = true,
+                            Name = "bTV Cinema",
+                            SortOrder = 7,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 8L,
+                            ExternalChannelId = "btvcomedy.bg",
+                            IsActive = true,
+                            Name = "bTV Comedy",
+                            SortOrder = 8,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 9L,
+                            ExternalChannelId = "btvstory.bg",
+                            IsActive = true,
+                            Name = "bTV Story",
+                            SortOrder = 9,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 10L,
+                            ExternalChannelId = "discoverychannel.bg",
+                            IsActive = true,
+                            Name = "Discovery Channel",
+                            SortOrder = 10,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 11L,
+                            ExternalChannelId = "natgeo.bg",
+                            IsActive = true,
+                            Name = "National Geographic",
+                            SortOrder = 11,
+                            Source = "harrygg"
+                        },
+                        new
+                        {
+                            Id = 12L,
+                            ExternalChannelId = "history.viasat.bg",
+                            IsActive = true,
+                            Name = "Viasat History",
+                            SortOrder = 12,
+                            Source = "harrygg"
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgChannelDayCoverage", b =>
+                {
+                    b.Property<long>("ChannelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("channel_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("AvailableIntervals")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("available_intervals");
+
+                    b.Property<int>("AvailableSlotCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("available_slot_count");
+
+                    b.Property<string>("LatestAttemptIntervals")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("latest_attempt_intervals");
+
+                    b.Property<long?>("LatestAttemptJobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("latest_attempt_job_id");
+
+                    b.Property<int>("LatestAttemptSlotCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("latest_attempt_slot_count");
+
+                    b.Property<int>("RejectedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejected_count");
+
+                    b.HasKey("ChannelId", "Date")
+                        .HasName("pk_epg_channel_day_coverage");
+
+                    b.HasIndex("LatestAttemptJobId");
+
+                    b.ToTable("epg_channel_day_coverage", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_epg_coverage_counts", "available_slot_count >= 0 AND latest_attempt_slot_count >= 0 AND rejected_count >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgEpisode", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<int>("EpisodeNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("episode_number");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("season_number");
+
+                    b.Property<long>("TitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("title_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_epg_episodes");
+
+                    b.HasAlternateKey("Id", "TitleId")
+                        .HasName("ak_epg_episodes_id_title_id");
+
+                    b.HasIndex("TitleId", "SeasonNumber", "EpisodeNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_epg_episodes_identity");
+
+                    b.ToTable("epg_episodes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_epg_episodes_numbers", "season_number >= 0 AND episode_number >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AutomaticType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("automatic_type");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("ManualType")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("manual_type");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_epg_titles");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_epg_titles_normalized_name");
+
+                    b.ToTable("epg_titles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_epg_titles_automatic_type", "automatic_type IN ('movie', 'series', 'show')");
+
+                            t.HasCheckConstraint("ck_epg_titles_manual_type", "manual_type IS NULL OR manual_type IN ('movie', 'series', 'show')");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgTitleKey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("ChannelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("channel_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<bool>("ManualOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("manual_only");
+
+                    b.Property<long>("TitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("title_id");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("value");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_epg_title_keys");
+
+                    b.HasIndex("ChannelId");
+
+                    b.HasIndex("TitleId");
+
+                    b.HasIndex("Version", "Kind", "Value")
+                        .IsUnique()
+                        .HasDatabaseName("ux_epg_title_keys_identity");
+
+                    b.ToTable("epg_title_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_epg_title_keys_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgTitleObservation", b =>
+                {
+                    b.Property<long>("ChannelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("channel_id");
+
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<long>("TitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("title_id");
+
+                    b.HasKey("ChannelId", "NormalizedName", "TitleId")
+                        .HasName("pk_epg_title_observations");
+
+                    b.HasIndex("TitleId");
+
+                    b.ToTable("epg_title_observations", (string)null);
                 });
 
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.ExternalIdentity", b =>
@@ -2383,6 +2832,84 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_background_job_events_background_jobs_job_id");
 
                     b.Navigation("Job");
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgAiring", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgChannel", null)
+                        .WithMany()
+                        .HasForeignKey("ChannelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.BackgroundJob", null)
+                        .WithMany()
+                        .HasForeignKey("LastImportJobId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", null)
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgEpisode", null)
+                        .WithMany()
+                        .HasForeignKey("EpisodeId", "TitleId")
+                        .HasPrincipalKey("Id", "TitleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgChannelDayCoverage", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgChannel", null)
+                        .WithMany()
+                        .HasForeignKey("ChannelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.BackgroundJob", null)
+                        .WithMany()
+                        .HasForeignKey("LatestAttemptJobId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgEpisode", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", null)
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgTitleKey", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgChannel", null)
+                        .WithMany()
+                        .HasForeignKey("ChannelId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", null)
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.EpgTitleObservation", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgChannel", null)
+                        .WithMany()
+                        .HasForeignKey("ChannelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", null)
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.ExternalIdentity", b =>
