@@ -2779,6 +2779,28 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.UserIgnoredEpgTitle", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("TitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("title_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("UserId", "TitleId")
+                        .HasName("pk_user_ignored_epg_titles");
+
+                    b.HasIndex("TitleId");
+
+                    b.ToTable("user_ignored_epg_titles", (string)null);
+                });
+
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.UserIgnoredMovie", b =>
                 {
                     b.Property<long>("UserId")
@@ -3134,6 +3156,21 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.Navigation("Source");
 
                     b.Navigation("TorrentMovie");
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.UserIgnoredEpgTitle", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.EpgTitle", null)
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.UserIgnoredMovie", b =>

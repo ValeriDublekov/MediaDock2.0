@@ -33,6 +33,7 @@ public sealed class MediaDockDbContext : DbContext
     public DbSet<ImdbFavoriteMovie> ImdbFavoriteMovies => Set<ImdbFavoriteMovie>();
     public DbSet<FavoriteAvailabilityNotification> FavoriteAvailabilityNotifications => Set<FavoriteAvailabilityNotification>();
     public DbSet<UserIgnoredMovie> UserIgnoredMovies => Set<UserIgnoredMovie>();
+    public DbSet<UserIgnoredEpgTitle> UserIgnoredEpgTitles => Set<UserIgnoredEpgTitle>();
     public DbSet<TorrentMovie> TorrentMovies => Set<TorrentMovie>();
     public DbSet<TorrentRelease> TorrentReleases => Set<TorrentRelease>();
     public DbSet<BackgroundJob> BackgroundJobs => Set<BackgroundJob>();

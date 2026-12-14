@@ -1,14 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.IO.Compression;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
 using MediaDock.Api.Authentication;
 using MediaDock.Api.Catalog;
 using MediaDock.Api.Common;
 using MediaDock.Api.GoldenGlobes;
+using MediaDock.Api.Epg;
 using MediaDock.Api.IgnoredMovies;
 using MediaDock.Api.OscarAwards;
 using MediaDock.Api.Recommendations;
+using MediaDock.Infrastructure.Epg;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authentication;
@@ -28,6 +32,59 @@ namespace MediaDock.IntegrationTests;
 [Trait("Category", "Api")]
 public sealed class UserIgnoredMoviesApiTests
 {
+    [Fact]
+    public async Task EpgIgnoresAreOwnerScopedAndFilteredBeforePaging()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_user_ignored_epg_api_test").Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var now = DateTimeOffset.UtcNow;
+        db.Users.AddRange(CreateUser("epg-owner@example.com", "epg-owner", now), CreateUser("epg-other@example.com", "epg-other", now));
+        await db.SaveChangesAsync();
+        const string xml = "<tv><programme channel='btv.bg' start='20991212100000 +0200'><title>Film</title><desc>Story</desc></programme>" +
+            "<programme channel='nova.bg' start='20991212120000 +0200'><title>Film</title><desc>Story</desc></programme>" +
+            "<programme channel='btv.bg' start='20991212110000 +0200'><title>Other</title></programme></tv>";
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionMode.Compress, true)) gzip.Write(Encoding.UTF8.GetBytes(xml));
+        buffer.Position = 0;
+        await new EpgFixtureImporter(db).ImportAsync(buffer, now);
+
+        using var anonymousFactory = new ApiFactory(connectionString, null);
+        using var anonymous = anonymousFactory.CreateClient();
+        using var ownerFactory = new ApiFactory(connectionString, CreatePrincipal("epg-owner", "epg-owner@example.com"));
+        using var owner = ownerFactory.CreateClient();
+        using var otherFactory = new ApiFactory(connectionString, CreatePrincipal("epg-other", "epg-other@example.com"));
+        using var other = otherFactory.CreateClient();
+        const string query = "from=2099-12-12&to=2099-12-12&groupByTitle=true";
+        var initial = await owner.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}");
+        var film = initial!.Items.Single(item => item.Title == "Film");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = new[] { film.TitleId } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = Array.Empty<long>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = new[] { film.TitleId, film.TitleId } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = new[] { film.TitleId, long.MaxValue } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = new[] { film.TitleId } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync("/api/epg/ignored-titles", new { titleIds = new[] { film.TitleId } })).StatusCode);
+        var visible = await owner.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&pageSize=1");
+        Assert.Equal(1, visible!.TotalCount);
+        Assert.Equal("Other", Assert.Single(visible.Items).Title);
+        var channelRows = await owner.GetFromJsonAsync<PageResponse<EpgSummaryRow>>("/api/epg/summary?from=2099-12-12&to=2099-12-12");
+        Assert.Equal("Other", Assert.Single(channelRows!.Items).Title);
+        var ignored = await owner.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&ignoredOnly=true");
+        Assert.Equal(2, Assert.Single(ignored!.Items).AiringCount);
+        var ignoredList = await owner.GetFromJsonAsync<PageResponse<IgnoredEpgTitleResponse>>("/api/epg/ignored-titles?pageSize=100");
+        Assert.Equal(film.TitleId, Assert.Single(ignoredList!.Items).TitleId);
+        Assert.Empty((await other.GetFromJsonAsync<PageResponse<IgnoredEpgTitleResponse>>("/api/epg/ignored-titles"))!.Items);
+        Assert.Equal(2, (await other.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}"))!.TotalCount);
+        Assert.Empty((await other.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&ignoredOnly=true"))!.Items);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync($"/api/epg/ignored-titles/{film.TitleId}")).StatusCode);
+        Assert.Single((await owner.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&ignoredOnly=true"))!.Items);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/epg/ignored-titles/{film.TitleId}")).StatusCode);
+        Assert.Equal(2, (await owner.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}"))!.TotalCount);
+    }
+
     [Fact]
     public async Task IgnoreListIsOwnerScopedRequiresAnExistingMovieOrSeriesAndFiltersMovieLists()
     {

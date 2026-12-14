@@ -85,6 +85,38 @@ public sealed class EpgApiTests
     }
 
     [Fact]
+    public async Task TitleSummaryGroupsAcrossChannelsBeforePaging()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_epg_title_summary");
+        var xml = "<tv>" +
+            "<programme channel='btv.bg' start='20991212100000 +0200'><title>Film</title><desc>Story</desc></programme>" +
+            "<programme channel='nova.bg' start='20991212120000 +0200'><title>Film</title><desc>Story</desc></programme>" +
+            "<programme channel='btv.bg' start='20991212110000 +0200'><title>Other</title></programme></tv>";
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionMode.Compress, true)) gzip.Write(Encoding.UTF8.GetBytes(xml));
+        buffer.Position = 0;
+        await new EpgFixtureImporter(host.Db).ImportAsync(buffer, DateTimeOffset.UtcNow);
+        const string query = "from=2099-12-12&to=2099-12-12&groupByTitle=true";
+        var page = await host.Client.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&pageSize=1");
+        var film = Assert.Single(page!.Items);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal("Film", film.Title);
+        Assert.Equal(2, film.AiringCount);
+        Assert.Equal(new DateTimeOffset(2099, 12, 12, 8, 0, 0, TimeSpan.Zero), film.NextStartsAt);
+        var details = await host.Client.GetFromJsonAsync<EpgAiringDetail[]>($"/api/epg/titles/{film.TitleId}/airings?from=2099-12-12&to=2099-12-12");
+        Assert.Equal(2, details!.Select(item => item.ChannelId).Distinct().Count());
+        var filtered = await host.Client.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&channelId={film.ChannelId}&search=Film");
+        Assert.Equal(1, Assert.Single(filtered!.Items).AiringCount);
+        var second = await host.Client.GetFromJsonAsync<PageResponse<EpgTitleSummaryRow>>($"/api/epg/summary?{query}&pageSize=1&page=2");
+        Assert.Equal("Other", Assert.Single(second!.Items).Title);
+        var (ongoing, _) = await new EpgSummaryReader(host.Db).ReadTitlePageAsync(new DateOnly(2099, 12, 12), new DateOnly(2099, 12, 12),
+            null, null, null, 1, 10, new DateTimeOffset(2099, 12, 12, 9, 30, 0, TimeSpan.Zero));
+        Assert.Equal("Film", ongoing[0].Title);
+        Assert.Equal(new DateTimeOffset(2099, 12, 12, 10, 0, 0, TimeSpan.Zero), ongoing[0].NextStartsAt);
+        Assert.Equal("Other", ongoing[1].Title);
+    }
+
+    [Fact]
     public async Task SummaryGroupsAiringsAndClassificationPersists()
     {
         await using var host = await CatalogApiTestHost.CreateAsync("mediadock_epg_api");

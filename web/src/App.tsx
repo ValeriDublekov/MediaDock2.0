@@ -564,7 +564,7 @@ function AppContent() {
             <Route path="/oscar" element={<OscarCatalogView />} />
             <Route path="/golden-globes" element={<GoldenGlobeCatalogView />} />
             <Route path="/imdb-titles" element={<ImdbTitlesCatalogView canDeleteTitles={isAdmin} hasActiveAccount={Boolean(isActiveAccount)} />} />
-            <Route path="/tv-guide" element={<EpgView isAdmin={isAdmin || isAnonymousOpenMode} />} />
+            <Route path="/tv-guide" element={<EpgView key={accountKey ?? 'no-active-account'} hasActiveAccount={Boolean(isActiveAccount)} isAdmin={isAdmin || isAnonymousOpenMode} />} />
             <Route path="/favorites" element={isActiveAccount
               ? <FavoritesView />
               : <RouteAccessRequired message="Sign in with an active linked account to view favorites." title="Favorites unavailable" />} />

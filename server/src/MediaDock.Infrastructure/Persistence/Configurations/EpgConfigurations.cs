@@ -151,3 +151,17 @@ internal sealed class EpgChannelDayCoverageConfiguration : IEntityTypeConfigurat
         builder.HasOne<BackgroundJob>().WithMany().HasForeignKey(item => item.LatestAttemptJobId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+internal sealed class UserIgnoredEpgTitleConfiguration : IEntityTypeConfiguration<UserIgnoredEpgTitle>
+{
+    public void Configure(EntityTypeBuilder<UserIgnoredEpgTitle> builder)
+    {
+        builder.ToTable("user_ignored_epg_titles");
+        builder.HasKey(item => new { item.UserId, item.TitleId }).HasName("pk_user_ignored_epg_titles");
+        builder.Property(item => item.UserId).HasColumnName("user_id");
+        builder.Property(item => item.TitleId).HasColumnName("title_id");
+        builder.Property(item => item.CreatedAt).HasColumnName("created_at");
+        builder.HasOne<User>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EpgTitle>().WithMany().HasForeignKey(item => item.TitleId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

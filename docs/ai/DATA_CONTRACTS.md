@@ -13,6 +13,7 @@ This page routes PostgreSQL persistence work in `server/`. Entity configurations
 - The final `RemoveLegacyTitleIdentity` migration drops `titles`, `occurrences`, `oscar_films`, `golden_globe_groups`, and `legacy_favorite_movies` after source-owned data transfer. Until it runs, these are transitional tables, not active owners. Remaining provider fallback values and retained legacy favorites are discarded, never copied into `torrent_movies`.
 - Each `sources` row represents one RSS URL. Disabled sources are retained because releases, parse logs, and item states refer to them.
 - EPG titles and episodes have their own identities and do not create or depend on `imdb_titles`. The EPG runtime, API, and initial web screen are implemented but still require the verification recorded in the [TV guide plan](plans/tv-guide-harrygg.md#точка-за-подновяване).
+- `user_ignored_epg_titles` is owner-scoped by `(user_id, title_id)` and references EPG titles, independently of IMDb ignores. The EPG summary excludes the current user's ignored titles before counting and paging.
 
 ## Choose A Reference
 
@@ -24,6 +25,7 @@ This page routes PostgreSQL persistence work in `server/`. Entity configurations
 
 ## Migration And Rollout Cautions
 
+- `AddUserIgnoredEpgTitles` creates an initially empty personal EPG ignore table. Its downgrade refuses to discard existing personal choices.
 - `AddEpgSchema` seeds 12 HarryGG channels and adds empty source-owned EPG tables. Its downgrade refuses to discard EPG titles, coverage, or changed channel configuration. `AddEpgRefreshJob` permits EPG background jobs and refuses downgrade while their history exists. The HarryGG adapter is registered and automatic scheduling is enabled; source content terms remain unconfirmed. No production deployment or live feed verification has been performed in this session.
 - `AddImdbDatasetImportJob` adds durable job inputs and the single-active-import constraint. Its downgrade refuses to discard existing dataset-import job history; resolve that history explicitly before rollback.
 - [`AddRecommendationFavoriteOrigin`](../../server/src/MediaDock.Infrastructure/Persistence/Migrations/20261026131423_AddRecommendationFavoriteOrigin.cs) adds a false-default recommendation-origin marker to existing favorites and expands the allowed-origin constraint. On downgrade, recommendation-only origins are retained as catalog origins so every favorite remains valid under the prior constraint.
