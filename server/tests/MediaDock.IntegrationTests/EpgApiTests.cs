@@ -160,4 +160,60 @@ public sealed class EpgApiTests
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync("/api/epg/summary?from=2026-12-13&to=2026-12-12")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync("/api/epg/summary?type=invalid")).StatusCode);
     }
+
+    [Fact]
+    public async Task ReclassifiesExistingTitlesFromStoredOriginalTitlesAndPreservesManualTypes()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("mediadock_epg_reclassify");
+        var channelId = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+            host.Db.EpgChannels.Where(channel => channel.ExternalChannelId == "btv.bg").Select(channel => channel.Id));
+        var marked = new EpgTitle { Title = "Ловци на трофеи: Реставраторите", NormalizedName = "ловци на трофеи: реставраторите" };
+        var manuallyClassified = new EpgTitle
+        {
+            Title = "Долината на любовта",
+            NormalizedName = "долината на любовта",
+            ManualType = "show"
+        };
+        var unmarked = new EpgTitle { Title = "Малкълм", NormalizedName = "малкълм" };
+        host.Db.EpgTitles.AddRange(marked, manuallyClassified, unmarked);
+        await host.Db.SaveChangesAsync();
+        host.Db.EpgAirings.AddRange(
+            new EpgAiring
+            {
+                ChannelId = channelId,
+                TitleId = marked.Id,
+                StartsAt = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero),
+                OriginalTitle = "Ловци на трофеи: Реставраторите , сезон 1 , епизод 1"
+            },
+            new EpgAiring
+            {
+                ChannelId = channelId,
+                TitleId = manuallyClassified.Id,
+                StartsAt = new DateTimeOffset(2026, 12, 14, 11, 0, 0, TimeSpan.Zero),
+                OriginalTitle = "## Долината на любовта (премиера) – сериен филм"
+            },
+            new EpgAiring
+            {
+                ChannelId = channelId,
+                TitleId = unmarked.Id,
+                StartsAt = new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero),
+                OriginalTitle = "Малкълм"
+            });
+        await host.Db.SaveChangesAsync();
+
+        var response = await host.Client.PostAsync("/api/epg/reclassify-existing-titles", content: null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, (await response.Content.ReadFromJsonAsync<EpgReclassifyTitlesResponse>())!.UpdatedCount);
+
+        host.Db.ChangeTracker.Clear();
+        var titles = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToDictionaryAsync(
+            host.Db.EpgTitles, title => title.Id);
+        Assert.Equal("series", titles[marked.Id].AutomaticType);
+        Assert.Equal("series", titles[manuallyClassified.Id].AutomaticType);
+        Assert.Equal("show", titles[manuallyClassified.Id].ManualType);
+        Assert.Equal("movie", titles[unmarked.Id].AutomaticType);
+
+        var repeated = await host.Client.PostAsync("/api/epg/reclassify-existing-titles", content: null);
+        Assert.Equal(0, (await repeated.Content.ReadFromJsonAsync<EpgReclassifyTitlesResponse>())!.UpdatedCount);
+    }
 }

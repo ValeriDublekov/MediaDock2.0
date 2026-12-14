@@ -158,6 +158,35 @@ public sealed class EpgImportTests
         Assert.Equal(3, await db.EpgAirings.CountAsync());
     }
 
+    [Fact]
+    public async Task RepeatSuffixDoesNotCreateAnotherTitleIdentity()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_repeat_suffix").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
+        const string xml = """
+            <tv>
+              <programme channel="btv.bg" start="20261212100000 +0200"><title>## Извор на надежда – комедия, романтика</title></programme>
+              <programme channel="btv.bg" start="20261212110000 +0200"><title>## Извор на надежда – комедия, романтика /п/</title></programme>
+            </tv>
+            """;
+
+        await using (var input = Compress(xml))
+        {
+            await new EpgFixtureImporter(db).ImportAsync(input, now);
+        }
+
+        var airings = await db.EpgAirings.AsNoTracking().OrderBy(item => item.StartsAt).ToArrayAsync();
+        var title = await db.EpgTitles.AsNoTracking().SingleAsync();
+        Assert.Equal(2, airings.Length);
+        Assert.All(airings, airing => Assert.Equal(title.Id, airing.TitleId));
+        Assert.Equal("## Извор на надежда – комедия, романтика", title.Title);
+        Assert.Equal(EpgTitleParser.Normalize(title.Title), title.NormalizedName);
+    }
+
         [Fact]
         public async Task ReplacesOnlyProvenFutureIntervalsAndRetainsCoverageOnPartialInput()
         {

@@ -13,6 +13,7 @@ namespace MediaDock.Api.Epg;
 public sealed record EpgChannelResponse(long Id, string Name, int SortOrder, bool IsActive);
 public sealed record EpgClassificationRequest(long ChannelId, string? Type);
 public sealed record EpgClassificationResponse(bool RecognitionConflict);
+public sealed record EpgReclassifyTitlesResponse(int UpdatedCount);
 /// <summary>EPG title IDs to add to the current user's ignore list.</summary>
 public sealed record IgnoreEpgTitlesRequest(long[]? TitleIds);
 /// <summary>An EPG title ignored by the current user.</summary>
@@ -182,6 +183,12 @@ internal static class EpgEndpoints
                 throw new ApiNotFoundException("EPG title was not found on this channel.");
             return new EpgClassificationResponse(await importer.ClassifyAsync(id, request.ChannelId, request.Type, token));
         }).WithName("ClassifyEpgTitle").WithSummary("Override an EPG title classification.")
+            .RequireAuthorization(AccessPolicies.Administrator);
+
+        app.MapPost("/api/epg/reclassify-existing-titles", async (EpgFixtureImporter importer, CancellationToken token) =>
+            new EpgReclassifyTitlesResponse(await importer.ReclassifyExistingTitlesAsync(token)))
+            .WithName("ReclassifyExistingEpgTitles")
+            .WithSummary("Re-evaluate retained EPG original titles and promote automatic movie types to series.")
             .RequireAuthorization(AccessPolicies.Administrator);
         return app;
     }

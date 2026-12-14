@@ -301,6 +301,26 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
         public int Unconfirmed { get; set; }
     }
 
+    public async Task<int> ReclassifyExistingTitlesAsync(CancellationToken cancellationToken = default)
+    {
+        var parsedAirings = await db.EpgAirings.AsNoTracking()
+            .Select(airing => new { airing.TitleId, airing.OriginalTitle })
+            .ToArrayAsync(cancellationToken);
+        var seriesTitleIds = parsedAirings
+            .Where(airing => EpgTitleParser.Parse(airing.OriginalTitle).IsSeries)
+            .Select(airing => airing.TitleId)
+            .Distinct()
+            .ToArray();
+        if (seriesTitleIds.Length == 0)
+        {
+            return 0;
+        }
+
+        return await db.EpgTitles
+            .Where(title => seriesTitleIds.Contains(title.Id) && title.AutomaticType == "movie")
+            .ExecuteUpdateAsync(updates => updates.SetProperty(title => title.AutomaticType, "series"), cancellationToken);
+    }
+
     public async Task<bool> ClassifyAsync(long titleId, long channelId, string? manualType, CancellationToken cancellationToken = default)
     {
         if (manualType is not (null or "movie" or "series" or "show"))

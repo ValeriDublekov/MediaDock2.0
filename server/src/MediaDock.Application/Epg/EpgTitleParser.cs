@@ -17,6 +17,12 @@ public static partial class EpgTitleParser
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         var trimmed = title.Trim();
+        var withoutRepeatMarker = RepeatMarker().Replace(trimmed, string.Empty).Trim();
+        if (withoutRepeatMarker.Length > 0)
+        {
+            trimmed = withoutRepeatMarker;
+        }
+
         var episode = EpisodeMarker().Match(trimmed);
         if (episode.Success &&
             int.TryParse(episode.Groups["season"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var season) &&
@@ -47,10 +53,13 @@ public static partial class EpgTitleParser
         return Whitespace().Replace(normalized.Trim(), " ");
     }
 
-    [GeneratedRegex(@"\s*[-\u2010\u2013\u2014]\s*сезон\s+(?<season>\d+)\s+епизод\s+(?<episode>\d+)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s*[-\u2010\u2013\u2014,]\s*сезон\s+(?<season>\d+)\s*,?\s*епизод\s+(?<episode>\d+)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EpisodeMarker();
 
-    [GeneratedRegex(@"\s*[-\u2010\u2013\u2014]\s*сериал(?:\s*,\s*сезон\s+\d+)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s*/\s*п\s*/\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RepeatMarker();
+
+    [GeneratedRegex(@"\s*[-\u2010\u2013\u2014]\s*(?:сериал(?:\s*,\s*сезон\s+\d+)?|сериен\s+филм)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SeriesMarker();
 
     [GeneratedRegex(@"\s+")]
