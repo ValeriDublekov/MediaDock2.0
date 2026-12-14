@@ -82,7 +82,8 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
             {
                 var local = Key("series", channel.Id.ToString(), slot.Title.NormalizedName);
                 key = keys.FirstOrDefault(item => item.Version == 1 && item.Kind == local.Kind && item.Value == local.Value &&
-                    titles[item.TitleId].ManualType is "series" or "show");
+                    (titles[item.TitleId].ManualType is "series" or "show" ||
+                     (!item.ManualOnly && titles[item.TitleId].ManualType is null && titles[item.TitleId].AutomaticType == "series")));
             }
 
             long? titleId = key?.TitleId;
@@ -227,6 +228,19 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        var consolidation = await new EpgIdentityConsolidator(db).ConsolidateAsync(cancellationToken);
+        conflicts.ExceptWith(consolidation.Resolved);
+        foreach (var conflict in consolidation.Conflicts) conflicts.Add(conflict);
+        classificationReasons = classificationReasons
+            .GroupBy(item =>
+            {
+                var titleId = item.Key.TitleId;
+                while (consolidation.TitleIds.TryGetValue(titleId, out var canonicalId)) titleId = canonicalId;
+                var reason = item.Key.Reason == "no_series_marker" && consolidation.Inferred.Contains((item.Key.ChannelId, titleId))
+                    ? "multiple_descriptions" : item.Key.Reason;
+                return (item.Key.ChannelId, TitleId: titleId, Reason: reason);
+            })
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.Value));
         var availableSlots = airings.Where(airing => airing.Status == "active").Select(airing =>
             new EpgSlot(channels.Values.Single(channel => channel.Id == airing.ChannelId).ExternalChannelId,
                 airing.StartsAt, airing.EndsAt, airing.OriginalTitle, airing.Description, EpgTitleParser.Parse(airing.OriginalTitle))).ToArray();
@@ -303,6 +317,8 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
 
     public async Task<int> ReclassifyExistingTitlesAsync(CancellationToken cancellationToken = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var consolidation = await new EpgIdentityConsolidator(db).ConsolidateAsync(cancellationToken);
         var parsedAirings = await db.EpgAirings.AsNoTracking()
             .Select(airing => new { airing.TitleId, airing.OriginalTitle })
             .ToArrayAsync(cancellationToken);
@@ -313,12 +329,15 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
             .ToArray();
         if (seriesTitleIds.Length == 0)
         {
-            return 0;
+            await transaction.CommitAsync(cancellationToken);
+            return consolidation.ReclassifiedCount;
         }
 
-        return await db.EpgTitles
+        var updated = await db.EpgTitles
             .Where(title => seriesTitleIds.Contains(title.Id) && title.AutomaticType == "movie")
             .ExecuteUpdateAsync(updates => updates.SetProperty(title => title.AutomaticType, "series"), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return consolidation.ReclassifiedCount + updated;
     }
 
     public async Task<bool> ClassifyAsync(long titleId, long channelId, string? manualType, CancellationToken cancellationToken = default)
@@ -394,7 +413,7 @@ public sealed class EpgFixtureImporter(MediaDockDbContext db)
         ? Key("series", channelId.ToString(), slot.Title.NormalizedName)
         : Key("description", "harrygg", slot.Title.NormalizedName, EpgTitleParser.Normalize(slot.Description!));
 
-    private static (string Kind, string Value) Key(string kind, params string[] parts)
+    internal static (string Kind, string Value) Key(string kind, params string[] parts)
     {
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(parts));
         return (kind, Convert.ToHexString(SHA256.HashData(bytes)));

@@ -159,6 +159,196 @@ public sealed class EpgImportTests
     }
 
     [Fact]
+    public async Task DifferentDescriptionsOnSameChannelShareSeriesIdentityAcrossImports()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_description_series").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var importer = new EpgFixtureImporter(db);
+        var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
+        const string first = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Investigation</title><desc>First</desc></programme></tv>";
+        const string second = "<tv><programme channel='btv.bg' start='20261212110000 +0200'><title>Investigation</title><desc>Second</desc></programme></tv>";
+        const string third = "<tv><programme channel='btv.bg' start='20261212120000 +0200'><title>Investigation</title><desc>Third</desc></programme></tv>";
+
+        await using (var input = Compress(first)) { await importer.ImportAsync(input, now); }
+        var originalId = (await db.EpgTitles.SingleAsync()).Id;
+        var job = new BackgroundJob { JobType = "epg_refresh", Trigger = "manual", Status = "queued", EnqueuedAt = now };
+        db.BackgroundJobs.Add(job);
+        await db.SaveChangesAsync();
+        await using (var input = Compress(second))
+        {
+            var snapshot = await new XmltvSnapshotParser().ParseAsync(input, new HashSet<string> { "btv.bg" });
+            await importer.ImportAsync(snapshot, now, job.Id);
+        }
+        await using (var input = Compress(third)) { await importer.ImportAsync(input, now); }
+        await using (var input = Compress(third)) { await importer.ImportAsync(input, now); }
+
+        db.ChangeTracker.Clear();
+        var title = await db.EpgTitles.SingleAsync();
+        Assert.Equal(originalId, title.Id);
+        Assert.Equal("series", title.AutomaticType);
+        var airings = await db.EpgAirings.OrderBy(item => item.StartsAt).ToArrayAsync();
+        Assert.Equal(3, airings.Length);
+        Assert.All(airings, airing => Assert.Equal(title.Id, airing.TitleId));
+        Assert.Equal(new[] { "First", "Second", "Third" }, airings.Select(item => item.Description));
+        var summary = await db.BackgroundJobEvents.SingleAsync(item => item.JobId == job.Id && item.EventCode == "epg_import_summary");
+        using var diagnostic = JsonDocument.Parse(summary.DataJson!);
+        Assert.Equal(0, diagnostic.RootElement.GetProperty("identityConflicts").GetInt32());
+        var reason = Assert.Single(diagnostic.RootElement.GetProperty("channels").GetProperty("btv.bg").GetProperty("classifications").EnumerateArray());
+        Assert.Equal("multiple_descriptions", reason.GetProperty("reason").GetString());
+        Assert.Equal(title.Id, reason.GetProperty("titleId").GetInt64());
+    }
+
+    [Fact]
+    public async Task SeriesInferenceUsesNormalizedDescriptionsOnlyWithinTheSameChannel()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_local_descriptions").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        const string xml = """
+            <tv>
+              <programme channel="btv.bg" start="20261212100000 +0200"><title>Film</title><desc>Same story</desc></programme>
+              <programme channel="btv.bg" start="20261212110000 +0200"><title>Film</title><desc> SAME   STORY </desc></programme>
+              <programme channel="nova.bg" start="20261212120000 +0200"><title>Film</title><desc>Other story</desc></programme>
+            </tv>
+            """;
+        await using (var input = Compress(xml)) { await new EpgFixtureImporter(db).ImportAsync(input, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero)); }
+        var titles = await db.EpgTitles.OrderBy(item => item.Id).ToArrayAsync();
+        Assert.Equal(2, titles.Length);
+        Assert.All(titles, title => Assert.Equal("movie", title.AutomaticType));
+        var airings = await db.EpgAirings.OrderBy(item => item.StartsAt).ToArrayAsync();
+        Assert.Equal(airings[0].TitleId, airings[1].TitleId);
+        Assert.NotEqual(airings[0].TitleId, airings[2].TitleId);
+    }
+
+    [Fact]
+    public async Task DifferentDescriptionsInOneSnapshotShareOneSeries()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_batch_series").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        const string xml = """
+            <tv>
+              <programme channel="btv.bg" start="20261212100000 +0200"><title>Investigation</title><desc>First</desc></programme>
+              <programme channel="btv.bg" start="20261212110000 +0200"><title>Investigation</title><desc>Second</desc></programme>
+              <programme channel="btv.bg" start="20261212120000 +0200"><title>Investigation</title></programme>
+            </tv>
+            """;
+        await using (var input = Compress(xml)) { await new EpgFixtureImporter(db).ImportAsync(input, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero)); }
+        db.ChangeTracker.Clear();
+        var title = await db.EpgTitles.SingleAsync();
+        Assert.Equal("series", title.AutomaticType);
+        var airings = await db.EpgAirings.ToArrayAsync();
+        Assert.Equal(3, airings.Length);
+        Assert.All(airings, airing => Assert.Equal(title.Id, airing.TitleId));
+    }
+
+    [Fact]
+    public async Task ReclassifyConsolidatesExistingTitlesAndPreservesRelatedData()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_existing_series").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
+        var channelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "btv.bg").Select(item => item.Id).SingleAsync();
+        var first = new EpgTitle { Title = "Investigation", NormalizedName = "investigation", Description = "First" };
+        var second = new EpgTitle { Title = "Investigation", NormalizedName = "investigation", Description = "Second", ManualType = "show" };
+        var user = new User { NormalizedEmail = "epg-series@example.com", GivenName = "Test", FamilyName = "User", Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
+        db.EpgTitles.AddRange(first, second);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var firstEpisode = new EpgEpisode { TitleId = first.Id, SeasonNumber = 1, EpisodeNumber = 1, Description = "Episode" };
+        var secondEpisode = new EpgEpisode { TitleId = second.Id, SeasonNumber = 1, EpisodeNumber = 1, Description = "Episode" };
+        var nextEpisode = new EpgEpisode { TitleId = second.Id, SeasonNumber = 1, EpisodeNumber = 2, Description = "Next episode" };
+        db.EpgEpisodes.AddRange(firstEpisode, secondEpisode, nextEpisode);
+        await db.SaveChangesAsync();
+        db.EpgTitleObservations.AddRange(
+            new EpgTitleObservation { ChannelId = channelId, NormalizedName = first.NormalizedName, TitleId = first.Id },
+            new EpgTitleObservation { ChannelId = channelId, NormalizedName = second.NormalizedName, TitleId = second.Id },
+            new EpgTitleObservation { ChannelId = channelId, NormalizedName = "alternate name", TitleId = second.Id });
+        db.EpgTitleKeys.Add(new EpgTitleKey { Kind = "description", Value = "legacy-key", TitleId = second.Id });
+        db.EpgAirings.AddRange(
+            new EpgAiring { ChannelId = channelId, TitleId = first.Id, EpisodeId = firstEpisode.Id, StartsAt = now.AddDays(-2), OriginalTitle = "Investigation", Description = "First" },
+            new EpgAiring { ChannelId = channelId, TitleId = second.Id, EpisodeId = secondEpisode.Id, StartsAt = now.AddDays(-1), OriginalTitle = "Investigation", Description = "Second" },
+            new EpgAiring { ChannelId = channelId, TitleId = second.Id, EpisodeId = nextEpisode.Id, StartsAt = now.AddDays(1), OriginalTitle = "Investigation", Description = "Second" });
+        db.UserIgnoredEpgTitles.Add(new UserIgnoredEpgTitle { UserId = user.Id, TitleId = second.Id, CreatedAt = now });
+        db.UserIgnoredEpgTitles.Add(new UserIgnoredEpgTitle { UserId = user.Id, TitleId = first.Id, CreatedAt = now.AddDays(1) });
+        await db.SaveChangesAsync();
+
+        var importer = new EpgFixtureImporter(db);
+        Assert.Equal(1, await importer.ReclassifyExistingTitlesAsync());
+        Assert.Equal(0, await importer.ReclassifyExistingTitlesAsync());
+        db.ChangeTracker.Clear();
+        var title = await db.EpgTitles.SingleAsync();
+        Assert.Equal(first.Id, title.Id);
+        Assert.Equal("series", title.AutomaticType);
+        Assert.Equal("show", title.ManualType);
+        var episodes = await db.EpgEpisodes.OrderBy(item => item.EpisodeNumber).ToArrayAsync();
+        Assert.Equal(2, episodes.Length);
+        Assert.Equal(firstEpisode.Id, episodes[0].Id);
+        Assert.Equal("Next episode", episodes[1].Description);
+        var airings = await db.EpgAirings.OrderBy(item => item.StartsAt).ToArrayAsync();
+        Assert.All(airings, airing => Assert.Equal(title.Id, airing.TitleId));
+        Assert.Equal(episodes[0].Id, airings[0].EpisodeId);
+        Assert.Equal(episodes[0].Id, airings[1].EpisodeId);
+        Assert.Equal(episodes[1].Id, airings[2].EpisodeId);
+        Assert.Equal(title.Id, (await db.UserIgnoredEpgTitles.SingleAsync()).TitleId);
+        Assert.Equal(now, (await db.UserIgnoredEpgTitles.SingleAsync()).CreatedAt);
+        Assert.Equal(title.Id, (await db.EpgTitleKeys.SingleAsync(item => item.Value == "legacy-key")).TitleId);
+        Assert.Equal(title.Id, (await db.EpgTitleObservations.SingleAsync(item => item.NormalizedName == "alternate name")).TitleId);
+    }
+
+    [Fact]
+    public async Task ReclassifyDoesNotMergeConflictingManualTypesOrOtherChannels()
+    {
+        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_series_conflicts").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        await db.Database.MigrateAsync();
+        var channelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "btv.bg").Select(item => item.Id).SingleAsync();
+        var otherChannelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "nova.bg").Select(item => item.Id).SingleAsync();
+        var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
+        var titles = new[]
+        {
+            new EpgTitle { Title = "Conflict", NormalizedName = "conflict", ManualType = "movie" },
+            new EpgTitle { Title = "Conflict", NormalizedName = "conflict", ManualType = "show" },
+            new EpgTitle { Title = "Shared", NormalizedName = "shared" },
+            new EpgTitle { Title = "Shared", NormalizedName = "shared" },
+            new EpgTitle { Title = "Manual film", NormalizedName = "manual film", ManualType = "movie" },
+            new EpgTitle { Title = "Manual film", NormalizedName = "manual film" },
+            new EpgTitle { Title = "Episode conflict", NormalizedName = "episode conflict" },
+            new EpgTitle { Title = "Episode conflict", NormalizedName = "episode conflict" }
+        };
+        db.EpgTitles.AddRange(titles);
+        await db.SaveChangesAsync();
+        for (var index = 0; index < titles.Length; index++)
+        {
+            var title = titles[index];
+            db.EpgTitleObservations.Add(new EpgTitleObservation { ChannelId = channelId, NormalizedName = title.NormalizedName, TitleId = title.Id });
+            db.EpgAirings.Add(new EpgAiring { ChannelId = channelId, TitleId = title.Id, StartsAt = now.AddHours(index), OriginalTitle = title.Title, Description = index % 2 == 0 ? "First" : "Second" });
+        }
+        db.EpgTitleObservations.Add(new EpgTitleObservation { ChannelId = otherChannelId, NormalizedName = titles[2].NormalizedName, TitleId = titles[2].Id });
+        db.EpgEpisodes.AddRange(
+            new EpgEpisode { TitleId = titles[6].Id, SeasonNumber = 1, EpisodeNumber = 1, Description = "First episode" },
+            new EpgEpisode { TitleId = titles[7].Id, SeasonNumber = 1, EpisodeNumber = 1, Description = "Different episode" });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(0, await new EpgFixtureImporter(db).ReclassifyExistingTitlesAsync());
+        db.ChangeTracker.Clear();
+        Assert.Equal(8, await db.EpgTitles.CountAsync());
+        Assert.Equal(8, await db.EpgAirings.Select(item => item.TitleId).Distinct().CountAsync());
+    }
+
+    [Fact]
     public async Task RepeatSuffixDoesNotCreateAnotherTitleIdentity()
     {
         await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_repeat_suffix").Build();
@@ -240,7 +430,7 @@ public sealed class EpgImportTests
         }
 
         [Fact]
-        public async Task PromotesTemporaryIdentityWithoutMergingDifferentDescriptions()
+        public async Task PromotesTemporaryIdentityAndConsolidatesDifferentDescriptions()
         {
             await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_identity").Build();
             await postgres.StartAsync();
@@ -262,8 +452,8 @@ public sealed class EpgImportTests
             Assert.All(await db.EpgAirings.ToListAsync(), airing => Assert.Equal(originalId, airing.TitleId));
             await using (var input = Compress(conflict)) { await importer.ImportAsync(input, now); }
             var airings = await db.EpgAirings.OrderBy(item => item.StartsAt).ToArrayAsync();
-            Assert.NotEqual(originalId, airings[2].TitleId);
-            Assert.Equal(2, await db.EpgTitles.CountAsync());
+            Assert.All(airings, airing => Assert.Equal(originalId, airing.TitleId));
+            Assert.Equal("series", (await db.EpgTitles.SingleAsync()).AutomaticType);
         }
 
         [Fact]
@@ -423,15 +613,15 @@ public sealed class EpgImportTests
             await using var db = new MediaDockDbContext(options);
             await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
-            const string xml = """
-                <tv>
-                  <programme channel="btv.bg" start="20261212100000 +0200"><title>Same</title><desc>First</desc></programme>
-                  <programme channel="btv.bg" start="20261212110000 +0200"><title>Same</title><desc>Second</desc></programme>
-                </tv>
-                """;
+                        const string xml = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Same</title><desc>First</desc></programme></tv>";
             await using (var input = Compress(xml)) { await importer.ImportAsync(input, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero)); }
             var title = await db.EpgTitles.OrderBy(item => item.Id).FirstAsync();
             var channelId = await db.EpgChannels.Where(channel => channel.ExternalChannelId == "btv.bg").Select(channel => channel.Id).SingleAsync();
+                        var other = new EpgTitle { Title = title.Title, NormalizedName = title.NormalizedName };
+                        db.EpgTitles.Add(other);
+                        await db.SaveChangesAsync();
+                        db.EpgTitleObservations.Add(new EpgTitleObservation { ChannelId = channelId, NormalizedName = other.NormalizedName, TitleId = other.Id });
+                        await db.SaveChangesAsync();
             Assert.True(await importer.ClassifyAsync(title.Id, channelId, "show"));
             Assert.Equal("show", title.ManualType);
             Assert.DoesNotContain(await db.EpgTitleKeys.ToArrayAsync(), key => key.Kind == "series");
