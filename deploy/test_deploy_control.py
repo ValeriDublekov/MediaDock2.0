@@ -44,8 +44,8 @@ class GateTimingTests(unittest.TestCase):
             script = (
                 'TEMP_DIR="$1"\n'
                 + function
-                + '\nrun_logged success "successful step" sh -c "exit 0"\n'
-                + 'run_logged failure "failing step" sh -c "exit 7"\n'
+                + '\nrun_logged success "successful step" sh -c "seq 1 150"\n'
+                + 'run_logged failure "failing step" sh -c "echo first-error; seq 1 150; echo last-error >&2; exit 7"\n'
             )
             result = subprocess.run(
                 [bash, "-c", script, "gate-timing-test", Path(temp_dir).as_posix()],
@@ -57,6 +57,10 @@ class GateTimingTests(unittest.TestCase):
         self.assertRegex(result.stdout, timestamp + r" \[success\] passed in \d+ seconds")
         self.assertRegex(result.stdout, timestamp + r" \[failure\] started: failing step")
         self.assertRegex(result.stderr, timestamp + r" \[failure\] failed after \d+ seconds")
+        self.assertIn("\n1\n2\n", result.stdout)
+        self.assertEqual(result.stdout.count("\n150\n"), 2)
+        self.assertIn("first-error", result.stdout)
+        self.assertIn("last-error", result.stdout)
 
     def test_deployment_stages_record_completion_and_failure(self) -> None:
         bash = find_bash()
@@ -204,6 +208,51 @@ class DeploymentControlTests(unittest.TestCase):
             self.assertEqual(status["recentOutput"], [])
             self.assertIsNone(status["invocationId"])
             self.assertEqual(run_command.call_count, 1)
+
+    def test_status_returns_all_lines_for_current_invocation(self) -> None:
+        lines = [f"line {number}" for number in range(150)]
+        results = [
+            subprocess.CompletedProcess([], 0, "ActiveState=active\nInvocationID=" + "f" * 32 + "\n", ""),
+            subprocess.CompletedProcess([], 0, "\n".join(lines) + "\n", ""),
+        ]
+        with patch.object(deploy_control, "STATE_DIR", self.state_dir), patch.object(
+            deploy_control, "run_command", side_effect=results
+        ) as run_command:
+            status = deploy_control.deployment_status()
+
+        self.assertEqual(status["recentOutput"], lines)
+        self.assertNotIn("-n", run_command.call_args_list[1].args[0])
+
+    def test_skipped_check_keeps_last_deployment_output(self) -> None:
+        current_id = "a" * 32
+        previous_id = "b" * 32
+        results = [
+            subprocess.CompletedProcess([], 0, f"ActiveState=inactive\nInvocationID={current_id}\n", ""),
+            subprocess.CompletedProcess([], 0, "deployment skipped; already deployed\n", ""),
+            subprocess.CompletedProcess([], 0, json.dumps({"_SYSTEMD_INVOCATION_ID": previous_id}), ""),
+            subprocess.CompletedProcess([], 0, "first warning\nlast line\n", ""),
+        ]
+        with patch.object(deploy_control, "STATE_DIR", self.state_dir), patch.object(
+            deploy_control, "run_command", side_effect=results
+        ) as run_command:
+            status = deploy_control.deployment_status()
+
+        self.assertEqual(status["invocationId"], current_id)
+        self.assertEqual(status["recentOutput"], ["first warning", "last line"])
+        self.assertIn("_SYSTEMD_INVOCATION_ID=" + previous_id, run_command.call_args_list[3].args[0])
+
+    def test_skipped_check_remains_visible_if_previous_log_is_unavailable(self) -> None:
+        results = [
+            subprocess.CompletedProcess([], 0, "ActiveState=inactive\nInvocationID=" + "a" * 32 + "\n", ""),
+            subprocess.CompletedProcess([], 0, "deployment skipped; already deployed\n", ""),
+            subprocess.CompletedProcess([], 0, "not json", ""),
+        ]
+        with patch.object(deploy_control, "STATE_DIR", self.state_dir), patch.object(
+            deploy_control, "run_command", side_effect=results
+        ):
+            status = deploy_control.deployment_status()
+
+        self.assertEqual(status["recentOutput"], ["deployment skipped; already deployed"])
 
 if __name__ == "__main__":
     unittest.main()

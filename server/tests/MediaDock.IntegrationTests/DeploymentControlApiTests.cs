@@ -27,6 +27,9 @@ public sealed class DeploymentControlApiTests
         Assert.NotNull(status);
         Assert.Equal(new string('a', 40), status.DeployedSha);
         Assert.Equal(new string('b', 32), status.InvocationId);
+        Assert.Equal(150, status.RecentOutput.Count);
+        Assert.Equal("Deployment output 0", status.RecentOutput[0]);
+        Assert.Equal("Deployment output 149", status.RecentOutput[149]);
 
         using var invalidResponse = await client.PostAsJsonAsync(
             "/api/deployment/run", new DeploymentActionRequest("run-arbitrary-command"));
@@ -113,7 +116,7 @@ public sealed class DeploymentControlApiTests
                     null,
                     false,
                     null,
-                    ["Deployment succeeded."],
+                    Enumerable.Range(0, 150).Select(number => $"Deployment output {number}").ToArray(),
                     new string('b', 32));
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(status) };
             }

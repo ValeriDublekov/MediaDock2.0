@@ -48,6 +48,20 @@ def run_command(arguments: list[str], timeout: int = 5) -> subprocess.CompletedP
     return subprocess.run(arguments, check=False, capture_output=True, text=True, timeout=timeout)
 
 
+def valid_invocation_id(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 32 and all(
+        char in "0123456789abcdefABCDEF" for char in value
+    )
+
+
+def journal_output(invocation_id: str) -> list[str]:
+    journal = run_command([
+        "journalctl", "-u", DEPLOY_UNIT, "_SYSTEMD_INVOCATION_ID=" + invocation_id,
+        "--no-pager", "-o", "short-iso",
+    ])
+    return journal.stdout.splitlines() if journal.returncode == 0 else []
+
+
 def deployment_status() -> dict[str, object]:
     properties = [
         "ActiveState",
@@ -70,17 +84,25 @@ def deployment_status() -> dict[str, object]:
 
     recent_output = []
     invocation_id = unit_state.get("InvocationID", "")
-    valid_invocation = len(invocation_id) == 32 and all(
-        char in "0123456789abcdefABCDEF" for char in invocation_id
-    )
+    valid_invocation = valid_invocation_id(invocation_id)
     if valid_invocation:
         try:
-            journal = run_command([
-                "journalctl", "-u", DEPLOY_UNIT, "_SYSTEMD_INVOCATION_ID=" + invocation_id,
-                "-n", "40", "--no-pager", "-o", "short-iso",
-            ])
-            recent_output = journal.stdout.splitlines()[-40:] if journal.returncode == 0 else []
-        except (OSError, subprocess.TimeoutExpired):
+            recent_output = journal_output(invocation_id)
+            if unit_state.get("ActiveState") not in {"activating", "active"} and any(
+                "deployment skipped" in line for line in recent_output
+            ):
+                previous = run_command([
+                    "journalctl", "-u", DEPLOY_UNIT, "--no-pager", "-n", "1", "-o", "json",
+                    "--grep", r"\[staging-checkout\] started|Preparing staging checkout for",
+                ])
+                if previous.returncode == 0 and previous.stdout.strip():
+                    entry = json.loads(previous.stdout)
+                    previous_id = entry.get("_SYSTEMD_INVOCATION_ID") if isinstance(entry, dict) else None
+                    if valid_invocation_id(previous_id) and previous_id != invocation_id:
+                        previous_output = journal_output(previous_id)
+                        if previous_output:
+                            recent_output = previous_output
+        except (OSError, subprocess.TimeoutExpired, ValueError):
             pass
 
     failure_path = STATE_DIR / "deploy-failed"

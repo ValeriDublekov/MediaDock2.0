@@ -251,11 +251,21 @@ read-only socket-directory mount. The local Compose default is
 `./.deploy-control`; without the host service, deployment status is unavailable
 and deployment buttons cannot start a run.
 
-The panel polls while a run is active and shows the last result, deployed SHA,
-gate/recovery markers, and up to 40 timestamped journal lines from the latest
-systemd invocation only. The staging gate reports the active test/build stage
-and its duration; full gate logs remain root-only under `/var/log`. The panel
-waits for the new invocation before displaying its output. **Check and deploy now** starts
+The panel polls while a run is active and shows the last check result, deployed
+SHA, gate/recovery markers, and all available journal lines for the current or
+last deployment invocation. After a skipped check, it shows the latest
+deployment it can find in the journal instead of replacing its output with
+the skip; the status and start time still describe the latest check. If no
+earlier deployment is available, the skipped check remains visible. The gate
+streams each test/build step's complete output, including warnings, and its
+duration. Older releases already truncated that output, so missing lines
+cannot be recovered from their journal or gate log. Journal rotation, rate
+limits, and other host logging settings can also affect what is available;
+the new gate's complete output is separately saved to the root-only
+`/var/log/mediadock-next-gate-<first-12-SHA-characters>.log`. Full logs may
+contain sensitive operational data; restrict panel access to trusted
+administrators or the trusted LAN as appropriate. The panel waits for the new
+invocation before displaying its output. **Check and deploy now** starts
 the normal runner immediately; if GitHub `main` is already deployed it is a
 no-op. **Retry failed gate** clears only a valid staging-gate failure marker
 and then starts the runner. It does not bypass the staging gate or the shared
