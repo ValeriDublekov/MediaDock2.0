@@ -71,13 +71,15 @@ export class ApiError extends Error {
   readonly status: number
   readonly endpoint: string
   readonly traceId: string | null
+  readonly problem: unknown
 
-  constructor(message: string, status: number, endpoint = 'unknown', traceId: string | null = null) {
+  constructor(message: string, status: number, endpoint = 'unknown', traceId: string | null = null, problem?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.endpoint = endpoint
     this.traceId = traceId
+    this.problem = problem
   }
 }
 
@@ -141,7 +143,7 @@ export async function requestJson<T>(
     throw new ApiError(message,
     response.status,
     `${API_ROOT}${path}`,
-    response.headers.get('X-MediaDock-TraceId'))
+    response.headers.get('X-MediaDock-TraceId'), problem)
   }
 
   if (response.status === 204) return undefined as T

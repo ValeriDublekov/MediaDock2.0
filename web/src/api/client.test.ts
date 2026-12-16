@@ -87,6 +87,13 @@ function fetchStub(result: Response | Error, requestToken = 'stub-csrf-token') {
 }
 
 describe('typed API client', () => {
+  it('retains provider problem details for diagnostics', async () => {
+    const problem = { detail: 'Gemini returned HTTP 503.', gemini: { statusCode: 503, body: 'unavailable' } }
+    const stub = fetchStub(response(502, problem))
+    await expect(requestJson('/settings/providers/gemini/prompt', { method: 'POST' }, stub.fetcher))
+      .rejects.toMatchObject({ message: problem.detail, status: 502, problem })
+  })
+
   it('adds an antiforgery token to every unsafe API request', async () => {
     const stub = fetchStub(response(204, undefined))
 

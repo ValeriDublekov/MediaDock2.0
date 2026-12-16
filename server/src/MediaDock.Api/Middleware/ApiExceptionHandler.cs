@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using MediaDock.Api.Sources;
 
 namespace MediaDock.Api.Middleware;
 
@@ -12,6 +13,14 @@ internal sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) :
     {
         ProblemDetails problemDetails = exception switch
         {
+            GeminiPromptProviderException providerException => new ProblemDetails
+            {
+                Status = StatusCodes.Status502BadGateway,
+                Title = "Gemini provider error",
+                Detail = providerException.Message,
+                Instance = httpContext.Request.Path,
+                Extensions = { ["gemini"] = providerException.Diagnostic }
+            },
             ApiPayloadTooLargeException or BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => new ProblemDetails
             {
                 Status = StatusCodes.Status413PayloadTooLarge,
