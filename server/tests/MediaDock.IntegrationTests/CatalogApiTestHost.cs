@@ -12,17 +12,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Testcontainers.PostgreSql;
 
 namespace MediaDock.IntegrationTests;
 
 internal sealed class CatalogApiTestHost : IAsyncDisposable
 {
-    private readonly PostgreSqlContainer _postgres;
+    private readonly SharedPostgreSql.TestDatabase _postgres;
     private readonly ApiFactory _factory;
 
     private CatalogApiTestHost(
-        PostgreSqlContainer postgres,
+        SharedPostgreSql.TestDatabase postgres,
         MediaDockDbContext db,
         ApiFactory factory,
         HttpClient client)
@@ -46,41 +45,58 @@ internal sealed class CatalogApiTestHost : IAsyncDisposable
         Action<IServiceCollection>? configureServices = null,
         bool enableDispatcher = false)
     {
-        var postgres = PostgreSqlTestContainerBuilder.Create(database).Build();
+        var postgres = await SharedPostgreSql.CreateDatabaseAsync(database);
         MediaDockDbContext? db = null;
         ApiFactory? factory = null;
         try
         {
-            await postgres.StartAsync();
             var dbOptions = new DbContextOptionsBuilder<MediaDockDbContext>()
                 .UseNpgsql(postgres.GetConnectionString())
                 .Options;
             db = new MediaDockDbContext(dbOptions);
-            await db.Database.MigrateAsync();
-
             factory = new ApiFactory(postgres.GetConnectionString(), buildMetadata, omdbClientFactory, rssFeedTransport, configureServices, enableDispatcher);
             var client = factory.CreateClient();
             return new CatalogApiTestHost(postgres, db, factory, client);
         }
         catch
         {
-            factory?.Dispose();
-            if (db is not null)
+            try
             {
-                await db.DisposeAsync();
+                factory?.Dispose();
             }
-
-            await postgres.DisposeAsync();
+            finally
+            {
+                try
+                {
+                    if (db is not null) await db.DisposeAsync();
+                }
+                finally
+                {
+                    await postgres.DisposeAsync();
+                }
+            }
             throw;
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        Client.Dispose();
-        _factory.Dispose();
-        await Db.DisposeAsync();
-        await _postgres.DisposeAsync();
+        try
+        {
+            Client.Dispose();
+            _factory.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                await Db.DisposeAsync();
+            }
+            finally
+            {
+                await _postgres.DisposeAsync();
+            }
+        }
     }
 
     private sealed class ApiFactory(

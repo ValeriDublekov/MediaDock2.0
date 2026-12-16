@@ -12,8 +12,7 @@ public sealed class EpgSchemaTests
     [Fact]
     public async Task IgnoreMigrationPreservesPersonalChoicesOnRollback()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_ignore_schema").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_ignore_schema", empty: true);
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
         await db.Database.MigrateAsync();
@@ -34,8 +33,7 @@ public sealed class EpgSchemaTests
     [Fact]
     public async Task MigrationRejectsConcurrentActiveRefreshAndPreservesJobHistoryOnRollback()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_job_schema").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_job_schema", empty: true);
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
         await db.Database.MigrateAsync();
@@ -55,8 +53,7 @@ public sealed class EpgSchemaTests
     [Fact]
     public async Task MigrationSeedsChannelsIdempotentlyAndEnforcesEpisodeOwnership()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_schema").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_schema", empty: true);
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
         await db.Database.MigrateAsync();

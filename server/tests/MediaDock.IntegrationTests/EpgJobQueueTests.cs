@@ -20,10 +20,9 @@ public sealed class EpgJobQueueTests
     [Fact]
     public async Task InitialAndDailyReservationsSurviveRestartsAndWaitForManualJob()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_queue").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_queue");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using (var setup = new MediaDockDbContext(options)) { await setup.Database.MigrateAsync(); }
+
         var before = new DateTimeOffset(2026, 12, 11, 3, 0, 0, TimeSpan.Zero);
         var due = before.AddHours(1);
 

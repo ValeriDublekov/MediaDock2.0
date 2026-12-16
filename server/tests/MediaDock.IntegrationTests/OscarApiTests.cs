@@ -23,12 +23,11 @@ public sealed class OscarApiTests
     [Fact]
     public async Task FavoritesRequireAnActiveLinkedUserEvenWhenAccessControlIsOpen()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_favorite_gate_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_favorite_gate_test");
         var connectionString = postgres.GetConnectionString();
         await using var db = new MediaDockDbContext(new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString).Options);
-        await db.Database.MigrateAsync();
+
         using var factory = new ApiFactory(connectionString);
         using var client = factory.CreateClient();
 
@@ -46,15 +45,14 @@ public sealed class OscarApiTests
     [Fact]
     public async Task OscarApiFiltersPagesAndReturnsFilmsWithoutOccurrences()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_api_test");
 
         var connectionString = postgres.GetConnectionString();
         var dbOptions = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using var db = new MediaDockDbContext(dbOptions);
-        await db.Database.MigrateAsync();
+
         var now = new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero);
         var films = new[]
         {

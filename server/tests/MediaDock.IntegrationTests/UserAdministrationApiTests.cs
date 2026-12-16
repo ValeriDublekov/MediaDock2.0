@@ -18,8 +18,7 @@ public sealed class UserAdministrationApiTests
     [Fact]
     public async Task UserAdministrationRequiresAnActiveAdminAndApprovalActivatesTheRequester()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_user_admin_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_user_admin_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -29,7 +28,7 @@ public sealed class UserAdministrationApiTests
         long requesterId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var admin = new User
             {
                 NormalizedEmail = "admin@example.com",
@@ -142,15 +141,14 @@ public sealed class UserAdministrationApiTests
     [Fact]
     public async Task EnforcedUserAdministrationRequiresServerResolvedActiveAdmin()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_admin_policy_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_admin_policy_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             foreach (var (email, subject, role, status) in new[]
             {
                 ("admin@example.com", "admin-subject", "admin", "active"),
@@ -332,13 +330,12 @@ public sealed class UserAdministrationApiTests
     [Fact]
     public async Task EnforcedAdministrationDoesNotTreatMissingActorAsOpenMode()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_admin_actor_guard_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_admin_actor_guard_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var user = new User
         {
             NormalizedEmail = "pending@example.com",
@@ -376,8 +373,7 @@ public sealed class UserAdministrationApiTests
     [Fact]
     public async Task LastActiveAdministratorCannotBeDeactivated()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_last_admin_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_last_admin_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -385,7 +381,7 @@ public sealed class UserAdministrationApiTests
         long adminId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var admin = new User
             {
                 NormalizedEmail = "admin@example.com",

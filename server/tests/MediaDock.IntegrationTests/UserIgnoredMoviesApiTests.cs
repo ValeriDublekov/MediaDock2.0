@@ -35,12 +35,11 @@ public sealed class UserIgnoredMoviesApiTests
     [Fact]
     public async Task EpgIgnoresAreOwnerScopedAndFilteredBeforePaging()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_user_ignored_epg_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_user_ignored_epg_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         db.Users.AddRange(CreateUser("epg-owner@example.com", "epg-owner", now), CreateUser("epg-other@example.com", "epg-other", now));
         await db.SaveChangesAsync();
@@ -88,8 +87,7 @@ public sealed class UserIgnoredMoviesApiTests
     [Fact]
     public async Task IgnoreListIsOwnerScopedRequiresAnExistingMovieOrSeriesAndFiltersMovieLists()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_user_ignored_movies_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_user_ignored_movies_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -97,7 +95,7 @@ public sealed class UserIgnoredMoviesApiTests
         long ownerId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var owner = CreateUser("ignored-owner@example.com", "ignored-owner", now);
             var otherUser = CreateUser("ignored-other@example.com", "ignored-other", now);

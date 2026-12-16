@@ -12,8 +12,7 @@ public sealed class RecoveryNovelQueryLedgerTests
     [Fact]
     public async Task ReservationsAreBoundedAtomicAndSurviveRestart()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_query_ledger_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_query_ledger_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         var groupId = Guid.NewGuid();
         var otherGroup = Guid.NewGuid();
@@ -22,7 +21,7 @@ public sealed class RecoveryNovelQueryLedgerTests
         RecoveryOperationLease otherLease;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.RecoveryOperations.AddRange(
                 new RecoveryOperation { Id = groupId, EvidenceFingerprint = "first", SourceId = 1, SourceItemKey = "first", OriginalLogId = 1, CreatedAt = now, UpdatedAt = now },
                 new RecoveryOperation { Id = otherGroup, EvidenceFingerprint = "second", SourceId = 1, SourceItemKey = "second", OriginalLogId = 2, CreatedAt = now, UpdatedAt = now });

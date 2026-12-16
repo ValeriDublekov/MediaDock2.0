@@ -303,13 +303,12 @@ public sealed class GoogleAuthenticationApiTests
     [Fact]
     public async Task ImdbRatingRefreshRoutesRequireAnAdministrator()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_auth").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_auth");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var user = new User { NormalizedEmail = "refresh-user@example.com", GivenName = "Test", FamilyName = "User",
                 Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
@@ -375,15 +374,14 @@ public sealed class GoogleAuthenticationApiTests
     [Fact]
     public async Task DevelopmentLocalMockUsesTheOnlyActiveLinkedUser()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_local_mock_auth_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_local_mock_auth_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var user = new User
             {
@@ -586,15 +584,14 @@ public sealed class GoogleAuthenticationApiTests
     [Fact]
     public async Task VerifiedEmailMatchRequiresCsrfProtectedOneTimeAccountLink()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_google_link_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_google_link_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             db.Users.Add(new User
             {
                 NormalizedEmail = "person@example.com",
@@ -667,16 +664,11 @@ public sealed class GoogleAuthenticationApiTests
     [Fact]
     public async Task RegistrationRequestUsesValidatedIdentityAndIsIdempotent()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_registration_request_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_registration_request_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new ApiFactory(connectionString, CreatePrincipal());
         using var client = factory.CreateClient();
@@ -744,16 +736,11 @@ public sealed class GoogleAuthenticationApiTests
         Assert.True(logoutResponse.Headers.TryGetValues("X-MediaDock-TraceId", out var logoutTraceIds));
         Assert.NotEmpty(logoutTraceIds!);
 
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_google_names_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_google_names_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var incompleteFactory = new ApiFactory(connectionString, CreatePrincipal(includeNames: false));
         using var incompleteClient = incompleteFactory.CreateClient();
@@ -833,15 +820,14 @@ public sealed class GoogleAuthenticationApiTests
     [Fact]
     public async Task LinkIsRejectedWhenEmailBelongsToAnAlreadyLinkedAccount()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_google_conflict_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_google_conflict_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var user = new User
             {
                 NormalizedEmail = "person@example.com",

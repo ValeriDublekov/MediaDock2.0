@@ -14,11 +14,10 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task UnsafeExplicitAliasIsNotSentToProvider()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_unsafe_alias_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_unsafe_alias_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var source = new Source { StableKey = "unsafe-alias", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
         await db.SaveChangesAsync();
@@ -43,11 +42,10 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task OfflineRecommendationResumesFromCheckpointWithoutRepeatingUnknownCall()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_ai_offline_executor_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_ai_offline_executor_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "ai-offline", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
@@ -120,11 +118,10 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task OfflineExecutorUsesRecoveryBudgetIncludingFallbacks()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_executor_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_executor_budget_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "budget-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
@@ -191,11 +188,10 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task OfflineExecutorPersistsResultsAndDoesNotApplyAnUnverifiedMatch()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_executor_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_executor_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "executor-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
@@ -282,11 +278,10 @@ public sealed class RecoveryOperationStoreTests
     [InlineData("Hidden Garden", "series")]
     public async Task OfflineExecutorRejectsUnusableCandidate(string title, string sourceType)
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_invalid_candidate_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_invalid_candidate_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "invalid-candidate", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
@@ -316,11 +311,10 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task OfflineExecutorDoesNotRepeatUnknownOutcomeAfterCrash()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_executor_crash_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_executor_crash_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var source = new Source { StableKey = "crash-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
         db.Sources.Add(source);
@@ -359,14 +353,13 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task DuplicateRequestsAndExpiredWorkerAreFencedAcrossContexts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_operation_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_operation_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         var now = DateTimeOffset.UtcNow;
         long logId;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             var source = new Source { StableKey = "recovery-test", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
             setup.Sources.Add(source);
             await setup.SaveChangesAsync();
@@ -424,14 +417,13 @@ public sealed class RecoveryOperationStoreTests
     [Fact]
     public async Task DuplicateEnqueueRequestsKeepOneDurableJob()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_enqueue_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_enqueue_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         var now = DateTimeOffset.UtcNow;
         long logId;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             var source = new Source { StableKey = "enqueue", Name = "Movies", FeedType = "movie", Url = "https://example.test/feed" };
             setup.Sources.Add(source);
             await setup.SaveChangesAsync();

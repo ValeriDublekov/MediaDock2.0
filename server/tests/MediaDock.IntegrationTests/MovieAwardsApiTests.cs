@@ -19,14 +19,13 @@ public sealed class MovieAwardsApiTests
     [Fact]
     public async Task BatchLookupReturnsMatchingOscarAndGoldenGlobesNominations()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_movie_awards_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_movie_awards_api_test");
 
         var connectionString = postgres.GetConnectionString();
         await using (var db = new MediaDockDbContext(new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString).Options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             db.ImdbTitles.AddRange(
                 new ImdbTitle { ImdbId = "tt1234567", UpdatedAt = now },

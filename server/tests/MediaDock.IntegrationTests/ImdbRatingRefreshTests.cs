@@ -14,14 +14,13 @@ public sealed class ImdbRatingRefreshTests
     [Fact]
     public async Task RefreshFromSnapshotAsyncUpdatesOnlyEligibleRatingsAndRejectsInvalidSnapshotAtomically()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_rating_refresh_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_rating_refresh_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var dbContext = new MediaDockDbContext(options);
-        await dbContext.Database.MigrateAsync();
+
         dbContext.ImdbTitles.AddRange(
             CreateTitle("tt0000001", 2026, 5.0m, 100, "Current year title"),
             CreateTitle("tt0000002", 2025, 6.0m, 200, "Previous year title"),
@@ -112,11 +111,10 @@ public sealed class ImdbRatingRefreshTests
     [Fact]
     public async Task RefreshFromSnapshotAsyncCountsConcurrentChangesAndExcludesNullYears()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_conflicts").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_conflicts");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.ImdbTitles.AddRange(
             CreateTitle("tt0000001", 2026, 5m, 100, "Changed"),
             CreateTitle("tt0000002", 2026, 6m, 200, "Unchanged"),
@@ -154,11 +152,10 @@ public sealed class ImdbRatingRefreshTests
     [Fact]
     public async Task RefreshFromSnapshotAsyncRollsBackEarlierBatchesWhenLaterBatchFails()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_rollback").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_rollback");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.ImdbTitles.AddRange(Enumerable.Range(1, 501)
             .Select(number => CreateTitle($"tt{number:D7}", 2026, 5m, 100, "Title")));
         await db.SaveChangesAsync();
@@ -185,11 +182,10 @@ public sealed class ImdbRatingRefreshTests
     [Fact]
     public async Task RefreshAsyncRetriesInterruptedBodyAndKeepsYearFromRunStart()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_retry").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_retry");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.ImdbTitles.Add(CreateTitle("tt0000001", 2025, 5m, 100, "Title"));
         await db.SaveChangesAsync();
         using var snapshot = Compress("tconst\taverageRating\tnumVotes\ntt0000001\t8.0\t200\n");
@@ -213,11 +209,10 @@ public sealed class ImdbRatingRefreshTests
     [Fact]
     public async Task RefreshAsyncCancellationBeforeApplyLeavesTitlesUnchanged()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_cancel").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_cancel");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.ImdbTitles.Add(CreateTitle("tt0000001", 2026, 5m, 100, "Title"));
         await db.SaveChangesAsync();
         using var snapshot = Compress("tconst\taverageRating\tnumVotes\ntt0000001\t8.0\t200\n");

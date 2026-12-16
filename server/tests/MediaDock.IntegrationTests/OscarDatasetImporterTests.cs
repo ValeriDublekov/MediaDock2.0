@@ -12,14 +12,12 @@ public sealed class OscarDatasetImporterTests
     [Fact]
     public async Task ImportAcceptsOriginalTabSeparatedKaggleDataset()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_tsv_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_tsv_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var headers = string.Join('\t',
             "Ceremony", "Year", "Class", "CanonicalCategory", "Category", "Film", "FilmId",
@@ -51,14 +49,12 @@ public sealed class OscarDatasetImporterTests
     [Fact]
     public async Task ImportMatchesTitleKeyedOscarFilmWhenUpdatedDatasetAddsImdbId()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_identity_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_identity_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         const string initialCsv = """
             Ceremony,Year,Class,CanonicalCategory,Category,Film,FilmId,Name,Nominees,NomineeIds,Detail,Winner
@@ -101,14 +97,12 @@ public sealed class OscarDatasetImporterTests
     [Fact]
     public async Task ImportIsIdempotentAndKeepsProviderMetadataInImdbTitles()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_import_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_import_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 9, 29, 0, 0, 0, TimeSpan.Zero);
         db.ImdbTitles.Add(new ImdbTitle
@@ -198,14 +192,12 @@ public sealed class OscarDatasetImporterTests
     [Fact]
     public async Task ImportDoesNotMergeSameTitleAndYearWithDifferentImdbIds()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_identity_conflict_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_identity_conflict_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero);
         var existingMovie = new OscarMovie

@@ -15,11 +15,10 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RecoveryBudgetReservationsAreAtomicAcrossBothLimits()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_combined_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_combined_budget_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var day = DateOnly.FromDateTime(now.UtcDateTime);
         db.OmdbDailyUsage.Add(new OmdbDailyUsage { UtcDate = day, TotalRequests = 1 });
@@ -46,11 +45,10 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RecoveryClientChargesFallbacksToBothBudgets()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_client_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_client_budget_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var handler = new RecoveryNotFoundHandler();
         using var httpClient = new HttpClient(handler);
         var factory = new OmdbClientFactory(httpClient, new PostgresOmdbRequestBudget(db), TimeProvider.System, db);
@@ -88,13 +86,8 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RecoveryGroupAttemptsAreAtomicAndSurviveNewContexts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_attempt_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_attempt_budget_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using (var setup = new MediaDockDbContext(options))
-        {
-            await setup.Database.MigrateAsync();
-        }
 
         var groupId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
@@ -116,13 +109,8 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RecoveryBudgetIsAtomicAndDoesNotConsumeTheTorrentReserve()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_recovery_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_recovery_budget_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using (var setup = new MediaDockDbContext(options))
-        {
-            await setup.Database.MigrateAsync();
-        }
 
         var day = new DateOnly(2026, 11, 27);
         var reservations = await Task.WhenAll(Enumerable.Range(0, 50).Select(async _ =>
@@ -152,16 +140,11 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RequestBudgetAtomicallyAppliesConfiguredSharedDailyLimit()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_budget_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_budget_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         var dayOne = new DateOnly(2026, 9, 29);
         var concurrentReservations = await Task.WhenAll(Enumerable.Range(0, 24).Select(async index =>
@@ -265,15 +248,14 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task RequestBudgetCapsEnrichmentAt900AndLeaves100ForTorrentRequests()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_enrichment_reserve_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_enrichment_reserve_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             db.OmdbDailyUsage.Add(new OmdbDailyUsage
             {
                 UtcDate = new DateOnly(2026, 11, 5),
@@ -315,14 +297,12 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task GetEligibleCandidatesOrdersNewestFirstAndExcludesTerminalOrNotDueFilms()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_enrichment_queue_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_enrichment_queue_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 9, 29, 12, 0, 0, TimeSpan.Zero);
         var films = new[]
@@ -347,14 +327,12 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task EnrichmentRunRepositoryPersistsProgressAndCompletionSeparately()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_enrichment_run_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_enrichment_run_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var startedAt = new DateTimeOffset(2026, 9, 30, 3, 17, 0, TimeSpan.Zero);
         var finishedAt = startedAt.AddMinutes(4);
@@ -387,14 +365,12 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task SaveOutcomeUpdatesSharedMetadataWithoutCreatingCatalogRecordsOrChangingLastSeenAt()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_enrichment_save_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_enrichment_save_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var importedAt = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
         var film = CreateFilm("film-metadata", "CSV Film", 2025, "pending", importedAt);
@@ -442,14 +418,12 @@ public sealed class OscarEnrichmentRepositoryTests
     [Fact]
     public async Task SaveOutcomeRejectsMetadataWithConflictingImdbIdentity()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_enrichment_identity_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_enrichment_identity_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var importedAt = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
         var film = CreateFilm("film-identity", "Identity Film", 2025, "pending", importedAt);

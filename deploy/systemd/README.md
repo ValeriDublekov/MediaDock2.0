@@ -144,9 +144,28 @@ API bind after startup. It records the deployed SHA in
 the deployment account, while its state files remain root-managed. Gate and
 deployment logs under `/var/log` are root-only.
 
+For a deployment with a new commit, the journal and
+`/var/log/mediadock-next-deploy.log` record start times and elapsed seconds for
+the checkout, staging gate, production build, backup, migration and restart,
+readiness, and finalization. The overall elapsed time starts after the new SHA
+has been selected and includes notification delivery. The journal and
+`/var/log/mediadock-next-gate-<first-12-SHA-characters>.log` contain start and
+finish times and durations for each individual web, .NET, and image-build gate
+step, including failures. A skipped polling run does not execute these steps.
+For example:
+
+```sh
+sudo journalctl -u mediadock-next-deploy.service --since '24 hours ago' --no-pager
+sudo ls -lt /var/log/mediadock-next-gate-*.log
+sudo less /var/log/mediadock-next-gate-0123456789ab.log
+sudo less /var/log/mediadock-next-deploy.log
+```
+
 After a successful deployment, the runner refreshes its root-owned installed
 copy from the validated staging worktree, so future changes to `deploy.sh` take
-effect automatically. Existing hosts need this one-time runner refresh because
+effect on the following deployment. The gate uses the new checkout's
+`deploy/test.sh` immediately; production-stage timing requires the updated
+installed runner. Existing hosts need this one-time runner refresh because
 an older installed copy cannot update itself. From the production checkout:
 
 ```sh

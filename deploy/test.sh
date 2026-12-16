@@ -68,13 +68,13 @@ run_logged() {
     local exit_code
     local started_at=$SECONDS
 
-    printf '[%s] started: %s\n' "$name" "$description"
+    printf '%s [%s] started: %s\n' "$(date --iso-8601=seconds)" "$name" "$description"
     if "$@" >"$log_file" 2>&1; then
-        printf '[%s] passed in %s seconds\n' "$name" "$((SECONDS - started_at))"
+        printf '%s [%s] passed in %s seconds\n' "$(date --iso-8601=seconds)" "$name" "$((SECONDS - started_at))"
         tail -n 12 "$log_file"
     else
         exit_code="$?"
-        printf '[%s] failed after %s seconds; last 120 log lines follow\n' "$name" "$((SECONDS - started_at))" >&2
+        printf '%s [%s] failed after %s seconds; last 120 log lines follow\n' "$(date --iso-8601=seconds)" "$name" "$((SECONDS - started_at))" >&2
         tail -n 120 "$log_file" >&2
         return "$exit_code"
     fi

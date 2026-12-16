@@ -11,8 +11,7 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task UserOwnershipMigrationDeletesLegacyRowsWhenNoUsersExist()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_identity_upgrade_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_identity_upgrade_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -39,8 +38,7 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task UserOwnershipMigrationBackfillsLegacyRowsToTheOnlyUser()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_single_user_ownership_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_single_user_ownership_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -88,8 +86,7 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task UserOwnershipMigrationCopiesLegacyRowsToEveryUserAndEnforcesCompositeKeys()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_multi_user_ownership_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_multi_user_ownership_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -162,14 +159,12 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task IdentityAndRequestConstraintsEnforceNormalizedUniqueAccounts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_identity_constraints_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_identity_constraints_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = DateTimeOffset.UtcNow;
         var firstUser = CreateUser("first@example.com", now);
@@ -228,16 +223,11 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task InitialAdminBootstrapIsAtomicAndOneTime()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_admin_bootstrap_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_admin_bootstrap_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
-        await using (var migrationDb = new MediaDockDbContext(options))
-        {
-            await migrationDb.Database.MigrateAsync();
-        }
 
         var profile = new InitialAdminProfile(
             " Admin@Example.com ",
@@ -274,14 +264,12 @@ public sealed class IdentityPersistenceTests
     [Trait("Category", "Persistence")]
     public async Task InitialAdminBootstrapRejectsEmailAndIdentityConflicts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_admin_conflicts_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_admin_conflicts_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = DateTimeOffset.UtcNow;
         var profile = new InitialAdminProfile(

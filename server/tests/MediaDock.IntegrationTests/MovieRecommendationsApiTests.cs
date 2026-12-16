@@ -28,15 +28,14 @@ public sealed class MovieRecommendationsApiTests
     [Fact]
     public async Task GetRecommendationsIsOwnerScopedFilteredScoredAndPaged()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recommendations_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recommendations_api_test");
         var connectionString = postgres.GetConnectionString();
         long firstUserId;
         long secondUserId;
         await using (var db = new MediaDockDbContext(new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString).Options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject)

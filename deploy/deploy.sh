@@ -163,6 +163,28 @@ target_sha=''
 staging_dir=''
 gate_log=''
 gate_failure_tmp=''
+stage_name=''
+stage_started_at=0
+deployment_started_at=''
+
+stage_begin() {
+    stage_name="$1"
+    stage_started_at=$SECONDS
+    printf '%s [%s] started\n' "$(date --iso-8601=seconds)" "$stage_name" | tee -a "$log_file"
+}
+
+stage_end() {
+    printf '%s [%s] completed in %s seconds\n' \
+        "$(date --iso-8601=seconds)" "$stage_name" "$((SECONDS - stage_started_at))" | tee -a "$log_file"
+    stage_name=''
+}
+
+stage_failed() {
+    if [[ -n "$stage_name" ]]; then
+        printf '%s [%s] failed after %s seconds\n' \
+            "$(date --iso-8601=seconds)" "$stage_name" "$((SECONDS - stage_started_at))" | tee -a "$log_file" >&2
+    fi
+}
 
 cleanup() {
     status=$?
@@ -173,6 +195,11 @@ cleanup() {
         rm -f -- "$gate_failure_tmp"
     fi
     if (( status != 0 )); then
+        stage_failed
+        if [[ -n "$deployment_started_at" ]]; then
+            printf '%s deployment elapsed=%s seconds\n' \
+                "$(date --iso-8601=seconds)" "$((SECONDS - deployment_started_at))" | tee -a "$log_file" >&2
+        fi
         printf '%s deployment failed; production was not automatically rolled back. old_sha=%s target_sha=%s\n' \
             "$(date --iso-8601=seconds)" "$previous_sha" "$target_sha" | tee -a "$log_file" >&2
     fi
@@ -264,6 +291,8 @@ if [[ -e "$gate_failure_file" ]]; then
     rm -f -- "$gate_failure_file"
 fi
 
+deployment_started_at=$SECONDS
+stage_begin staging-checkout
 target_tag="${target_sha:0:12}"
 staging_dir="$staging_root/staging-$target_tag"
 if [[ -e "$staging_dir" ]]; then
@@ -281,7 +310,9 @@ if [[ -n "$(runuser -u mediadock -- git -C "$staging_dir" status --porcelain --u
     printf 'The staging checkout is not clean.\n' >&2
     exit 1
 fi
+stage_end
 
+stage_begin staging-gate
 gate_log="/var/log/mediadock-next-gate-$target_tag.log"
 install -o root -g root -m 0600 /dev/null "$gate_log"
 printf 'Running staging gate for %s.\n' "$target_sha"
@@ -295,6 +326,8 @@ if ! runuser -u mediadock -g docker -- env -u DOCKER_CONFIG HOME=/var/lib/mediad
     printf 'The clean GitHub staging gate failed for %s; it will not be retried until main advances or the failure marker is cleared.\n' "$target_sha" >&2
     exit 1
 fi
+stage_end
+stage_begin production-build
 runuser -u mediadock -- git -C "$app_root" merge --ff-only "$target_sha"
 
 api_image="mediadock-next-api:$target_sha"
@@ -316,7 +349,9 @@ env API_IMAGE="$api_image" \
     MEDIADOCK_VERSION="$build_version" MEDIADOCK_COMMIT_SHA="$target_sha" \
     MEDIADOCK_COMMIT_DATE_UTC="$commit_timestamp_utc" \
     docker compose "${compose_args[@]}" build api
+stage_end
 
+stage_begin backup
 printf 'Creating and validating the pre-migration database backup.\n'
 backup_started_at="$(date +%s)"
 systemctl start mediadock-next-backup.service
@@ -350,7 +385,9 @@ printf 'target_sha=%s\nprevious_sha=%s\npre_migration_dump=%s\ncreated_at=%s\n' 
     "$target_sha" "$previous_sha" "$latest_dump" "$(date --iso-8601=seconds)" > "$marker_tmp"
 install -o root -g mediadock -m 0640 "$marker_tmp" "$failure_marker"
 rm -f -- "$marker_tmp"
+stage_end
 
+stage_begin migration-and-restart
 printf 'Stopping the API and applying database migrations.\n'
 env API_IMAGE="$api_image" \
     docker compose "${compose_args[@]}" stop api
@@ -359,7 +396,9 @@ env API_IMAGE="$api_image" \
 env API_IMAGE="$api_image" \
     docker compose "${compose_args[@]}" up -d --no-build api
 systemctl restart mediadock-next-firewall.service
+stage_end
 
+stage_begin readiness
 printf 'Checking API readiness and deployed image.\n'
 health_url="http://$APP_BIND_ADDRESS:$APP_PORT/health/ready"
 curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 10 \
@@ -375,7 +414,9 @@ if [[ "$resolved_api" != "$APP_BIND_ADDRESS:$APP_PORT" ]]; then
     printf 'The deployed API bind is unexpected: %s\n' "$resolved_api" >&2
     exit 1
 fi
+stage_end
 
+stage_begin finalize
 if [[ "$(stat -c '%U:%G %a' "$state_dir")" != root:mediadock\ 750 ]]; then
     printf 'The deployment state directory has unsafe ownership or permissions.\n' >&2
     exit 1
@@ -395,7 +436,10 @@ else
     printf '%s deployment succeeded but runner update failed\n' \
         "$(date --iso-8601=seconds)" | tee -a "$log_file" >&2
 fi
+stage_end
 
 printf '%s deployment succeeded; deployed_sha=%s previous_sha=%s api_image=%s\n' \
     "$(date --iso-8601=seconds)" "$target_sha" "$previous_sha" "$api_image" | tee -a "$log_file"
 send_deployment_email "$target_sha" "$previous_sha" "$api_image"
+printf '%s deployment elapsed=%s seconds\n' \
+    "$(date --iso-8601=seconds)" "$((SECONDS - deployment_started_at))" | tee -a "$log_file"

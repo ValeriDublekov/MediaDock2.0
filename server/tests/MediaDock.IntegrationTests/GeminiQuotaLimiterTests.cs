@@ -11,11 +11,10 @@ public sealed class GeminiQuotaLimiterTests
     [Fact]
     public async Task ProviderThrottleSurvivesContextsAndCannotBeShortened()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_throttle_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_throttle_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var firstContext = new MediaDockDbContext(options);
-        await firstContext.Database.MigrateAsync();
+
         var firstLimiter = new PostgresGeminiQuotaLimiter(firstContext);
         var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var limits = new GeminiQuotaLimits(60, 1000, 100, 0);
@@ -34,11 +33,10 @@ public sealed class GeminiQuotaLimiterTests
     [Fact]
     public async Task ReconciledUsageChangesCapacityAcrossContexts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_reconcile_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_reconcile_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var firstContext = new MediaDockDbContext(options);
-        await firstContext.Database.MigrateAsync();
+
         var limiter = new PostgresGeminiQuotaLimiter(firstContext);
         var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var limits = new GeminiQuotaLimits(60, 200, 100, 0);
@@ -59,13 +57,8 @@ public sealed class GeminiQuotaLimiterTests
     [Fact]
     public async Task ConcurrentReservationsAreAtomicAndSurviveNewContexts()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_quota_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_quota_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
-        await using (var setup = new MediaDockDbContext(options))
-        {
-            await setup.Database.MigrateAsync();
-        }
 
         var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var limits = new GeminiQuotaLimits(10, 1000, 10, 0);
@@ -87,11 +80,9 @@ public sealed class GeminiQuotaLimiterTests
     [Fact]
     public async Task MissingConfigurationNeverReservesQuota()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_unconfigured_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_unconfigured_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var result = await new PostgresGeminiQuotaLimiter(db).TryReserveAsync(null, DateTimeOffset.UtcNow, 100);
 

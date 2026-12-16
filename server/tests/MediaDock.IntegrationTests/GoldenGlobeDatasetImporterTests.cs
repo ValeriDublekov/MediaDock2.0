@@ -13,14 +13,12 @@ public sealed class GoldenGlobeDatasetImporterTests
     [Fact]
     public async Task ImportAcceptsCsvAndTsvFiltersRowsAndIsIdempotent()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_import_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         const string csv = """
             nominee_type,year,winner,award,title
@@ -119,14 +117,12 @@ public sealed class GoldenGlobeDatasetImporterTests
     [Fact]
     public async Task ImportAddsNominationToEnrichedGroupWithoutResettingSharedState()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_import_enriched_group_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_enriched_group_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         const string initialCsv = """
             nominee_type,year,winner,award,title
@@ -185,14 +181,12 @@ public sealed class GoldenGlobeDatasetImporterTests
     [Fact]
     public async Task ImportPinsOptionalImdbIdsAndExposesThemForExactIdEnrichment()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_import_imdb_id_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_imdb_id_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         const string csv = """
             nominee_type,year,winner,award,title,imdb_id
@@ -218,14 +212,12 @@ public sealed class GoldenGlobeDatasetImporterTests
     [Fact]
     public async Task ImportInheritsOnlyAnUnambiguousManualLinkFromAnotherCeremonyYear()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_import_cross_year_link_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_cross_year_link_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var award = new GoldenGlobeAward { Name = "Best Television Series" };
         var hacks2026 = new GoldenGlobeTitle
@@ -301,14 +293,12 @@ public sealed class GoldenGlobeDatasetImporterTests
     [Fact]
     public async Task TypeCorrectionReusesExistingTargetGroupAndPreservesItsManualLink()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_import_type_merge_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_type_merge_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         const string initialCsv = """
             nominee_type,year,winner,award,title

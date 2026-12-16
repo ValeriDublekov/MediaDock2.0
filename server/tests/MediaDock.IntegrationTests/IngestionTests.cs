@@ -29,12 +29,10 @@ public sealed class IngestionTests
     [Fact]
     public async Task TitleCacheLookupReturnsConfirmedNotFoundEntries()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_metadata_negative_cache_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_metadata_negative_cache_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var fetchedAt = DateTimeOffset.UtcNow;
         db.MetadataCache.Add(new MetadataCacheEntry
@@ -64,12 +62,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task FailedEntryRecheckUsesStoredFeedPayloadAndOverridesProcessedState()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_recheck_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_recheck_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var publishedAt = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
         var source = new Source
         {
@@ -186,12 +183,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task FailedEntryRecheckFindsLegacyParseLogInCurrentFeed()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_legacy_recheck_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_legacy_recheck_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var processedAt = DateTimeOffset.UtcNow.AddDays(-10);
         var source = new Source
         {
@@ -253,12 +249,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task ScanUsesImportedImdbTitleBeforeCallingOmdb()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_imdb_lookup_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_imdb_lookup_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.Sources.Add(new Source
         {
             StableKey = "imdb-lookup-source",
@@ -296,12 +291,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task ScanUsesOmdbForPendingImdbTitleWhenGenreExclusionsAreActive()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_imdb_filter_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_imdb_filter_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.Sources.Add(new Source
         {
             StableKey = "imdb-filter-source",
@@ -339,12 +333,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task AmbiguousHitIsNotPersistedAndAlternateTitleIsBoundedAndAudited()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_title_match_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_title_match_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.Sources.Add(new Source { StableKey = "title-match", Name = "Movies", FeedType = "movie", Url = SuccessfulFeedUrl });
         await db.SaveChangesAsync();
 
@@ -375,14 +368,13 @@ public sealed class IngestionTests
     [Fact]
     public async Task ScanIsIdempotentCachesConfirmedNegativeAndContinuesAfterEntryAndProviderFailures()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var importedAt = new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero);
         db.Sources.Add(new Source
         {
@@ -487,12 +479,11 @@ public sealed class IngestionTests
         string feedType,
         string releaseTitle)
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_series_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_series_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         db.Sources.Add(new Source
         {
             StableKey = "silo-profile",
@@ -528,12 +519,11 @@ public sealed class IngestionTests
     [Fact]
     public async Task NewMovieReleasesQueueNotificationsOnlyForActiveDownloadFavorites()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_favorite_notification_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_favorite_notification_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
         var source = new Source { StableKey = "notification-source", Name = "Movies", FeedType = "movie", Url = SuccessfulFeedUrl };
         var active = new User { NormalizedEmail = "active@example.com", GivenName = "Active", FamilyName = "User", Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
@@ -604,14 +594,12 @@ public sealed class IngestionTests
     [Fact]
     public async Task UpsertDoesNotMergeSameTitleAndYearWithDifferentImdbIds()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_identity_conflict_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_identity_conflict_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero);
         var source = new Source
@@ -667,12 +655,11 @@ public sealed class IngestionTests
     [Trait("Category", "Ingestion")]
     public async Task UnmatchedUpsertsUseSourceItemIdentityAndPreserveReleaseMetadata()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_unmatched_identity_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_unmatched_identity_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
         var source = new Source
         {
@@ -736,8 +723,7 @@ public sealed class IngestionTests
     [Trait("Category", "Ingestion")]
     public async Task TorrentUrlMigrationKeepsNewestReleaseAndRetainsParseHistory()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_torrent_url_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_torrent_url_migration_test", empty: true);
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
@@ -883,12 +869,10 @@ public sealed class IngestionTests
     [Trait("Category", "Ingestion")]
     public async Task KnownTorrentUrlRefreshesAcrossFeedProfilesWithoutMetadataLookup()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_known_url_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_known_url_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var observedAt = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
         var existingSource = new Source
@@ -1007,8 +991,7 @@ public sealed class IngestionTests
     [Fact]
     public async Task ConcurrentUpsertsForOneImdbIdReuseTheCanonicalTitle()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_ingestion_concurrency_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_ingestion_concurrency_test");
 
         var connectionString = postgres.GetConnectionString();
         var seedOptions = new DbContextOptionsBuilder<MediaDockDbContext>()
@@ -1017,7 +1000,7 @@ public sealed class IngestionTests
         long sourceId;
         await using (var seedDb = new MediaDockDbContext(seedOptions))
         {
-            await seedDb.Database.MigrateAsync();
+
             var source = new Source
             {
                 StableKey = "movies-concurrent",

@@ -14,11 +14,10 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
     [Fact]
     public async Task SelectionUsesOnlySuppliedOpaqueCandidatesAndValidatesEachResult()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_selection_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_selection_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var clock = new TestClock(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         var handler = new SelectionHandler();
         using var adapter = new GeminiRecoveryRecommendationAdapter(new PostgresGeminiQuotaLimiter(db),
@@ -70,11 +69,10 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
     [Fact]
     public async Task DisabledInvalidAndBlockedResponsesNeverBecomeRecommendations()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_invalid_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_invalid_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var clock = new TestClock(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         var handler = new ScriptedHandler();
         var limiter = new PostgresGeminiQuotaLimiter(db);
@@ -133,11 +131,10 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
     [Fact]
     public async Task ThrottlePersistsWhenErrorResponseCannotBeRead()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_throttle_body_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_throttle_body_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var clock = new TestClock(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         var handler = new ScriptedHandler();
         var throttled = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StreamContent(new BrokenStream()) };
@@ -171,11 +168,10 @@ public sealed class GeminiRecoveryRecommendationAdapterTests
     [Fact]
     public async Task FixtureResponseIsValidatedAndQuotaIsReservedBeforeDispatch()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_gemini_adapter_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_gemini_adapter_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var handler = new FixtureHandler();
         var logger = new RecordingLogger();
         using var adapter = new GeminiRecoveryRecommendationAdapter(new PostgresGeminiQuotaLimiter(db),

@@ -12,14 +12,13 @@ public sealed class ImdbTitleDatasetImporterTests
     [Fact]
     public async Task ImportAsyncSeedsNewTitlesAndPreservesExistingCanonicalRows()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_import_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_import_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var dbContext = new MediaDockDbContext(options);
-        await dbContext.Database.MigrateAsync();
+
         dbContext.ImdbTitles.Add(new ImdbTitle
         {
             ImdbId = "tt1111111",

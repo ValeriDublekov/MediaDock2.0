@@ -31,19 +31,14 @@ using static MediaDock.IntegrationTests.GoogleAuthenticationApiTestSupport;
 namespace MediaDock.IntegrationTests;
 
 [Trait("Category", "Api")]
-public sealed class BackgroundJobExecutionTests
+public sealed class BackgroundJobEpgExecutionTests : BackgroundJobExecutionTestSupport
 {
     [Fact]
     public async Task ApiHostedDispatcherExecutesEpgRefreshFromOfflineSource()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_execution").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_execution");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString, epgSource: new EpgOfflineSource());
         using var client = factory.CreateClient();
@@ -67,13 +62,12 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task EpgDownloadFailureKeepsExistingDataAndReturnsSafeDiagnostics()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_failure").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_failure");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var source = new EpgOfflineSource();
             var job = new BackgroundJob { JobType = "epg_refresh", Trigger = "manual", Status = "queued", EnqueuedAt = DateTimeOffset.UtcNow };
             db.BackgroundJobs.Add(job);
@@ -103,34 +97,22 @@ public sealed class BackgroundJobExecutionTests
         Assert.Single(await verify.EpgAirings.ToArrayAsync());
     }
 
-    private sealed class EpgOfflineSource : IEpgSource
-    {
-        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default)
-        {
-            var start = DateTimeOffset.UtcNow.AddDays(1);
-            var slot = new EpgSlot("btv.bg", start, start.AddHours(1), "Film", null, EpgTitleParser.Parse("Film"));
-            return Task.FromResult(new EpgDownloadResult(new EpgSnapshot([slot], [], new HashSet<string>()), 200, 1, "fixture"));
-        }
-    }
+}
 
-    private sealed class EpgFailingSource : IEpgSource
-    {
-        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("private transport detail", null, HttpStatusCode.ServiceUnavailable);
-    }
-
+[Trait("Category", "Api")]
+public sealed class BackgroundJobSchedulerExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ImdbRatingRefreshSchedulerCoalescesMissedSlotsAndWaitsForActiveJob()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_rating_scheduler_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_rating_scheduler_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
         var now = new DateTimeOffset(2026, 11, 11, 1, 0, 0, TimeSpan.Zero);
         var previousCheckpoint = now.AddDays(-28);
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.BackgroundSchedulerStates.Add(new BackgroundSchedulerState
             {
                 ScheduleName = "imdb_rating_refresh",
@@ -185,14 +167,13 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task SchedulerQueuesEligibleEnrichmentsAlongsideTheDailyScan()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_catalog_schedule_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_catalog_schedule_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         var now = new DateTimeOffset(2026, 10, 23, 6, 0, 0, TimeSpan.Zero);
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var settings = await db.Settings.SingleAsync(item => item.Id == 1);
         settings.OmdbDailyRequestLimit = 100;
         settings.UpdatedAt = now;
@@ -306,8 +287,7 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task SchedulerQueuesQuotaRecoveryAtNineSofiaAfterEarlierQuotaFailure()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_quota_schedule_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_quota_schedule_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
@@ -315,7 +295,7 @@ public sealed class BackgroundJobExecutionTests
         var probeSlot = beforeProbeSlot.AddMinutes(1);
         var quotaAt = new DateTimeOffset(2026, 10, 23, 5, 0, 0, TimeSpan.Zero);
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var settings = await db.Settings.SingleAsync(item => item.Id == 1);
         settings.OmdbDailyRequestLimit = 100;
         db.OmdbDailyUsage.Add(new OmdbDailyUsage
@@ -356,8 +336,7 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task QuotaRecoveryProbeResetsDailyUsageAndQueuesFailedRecheck()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_quota_recovery_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_quota_recovery_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -366,7 +345,7 @@ public sealed class BackgroundJobExecutionTests
         var quotaAt = now.AddHours(-1);
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             await ConfigureSettingsAsync(db, now);
             db.OmdbDailyUsage.Add(new OmdbDailyUsage
             {
@@ -430,14 +409,13 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task QuotaRecoveryQueuesEligibleAwardAndCatalogEnrichments()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_omdb_quota_requeue_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_omdb_quota_requeue_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         var now = new DateTimeOffset(2026, 10, 23, 6, 0, 0, TimeSpan.Zero);
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         await ConfigureSettingsAsync(db, now);
         db.OscarMovies.Add(new OscarMovie
         {
@@ -484,18 +462,22 @@ public sealed class BackgroundJobExecutionTests
         Assert.Contains(jobs, job => job.JobType == "imdb_catalog_enrichment" && job.Trigger == "quota_recovery");
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobImdbDatasetExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ImdbDatasetImportAppliesCandidatesOrRejectsInvalidSnapshots(bool invalidBasics)
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_placeholder").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_placeholder");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.ImdbTitles.Add(new ImdbTitle { ImdbId = "tt0000001", TitleText = "Existing", Year = 1999,
                 ImdbRating = 2m, ImdbVotes = 5, MetadataStatus = "pending", UpdatedAt = DateTimeOffset.UtcNow });
             await setup.SaveChangesAsync();
@@ -586,13 +568,12 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ImdbDatasetImportRollsBackEarlierBatchesWhenLaterInsertFails()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_rollback").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_rollback");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             await setup.Database.ExecuteSqlRawAsync("""
                 CREATE FUNCTION reject_test_title() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
@@ -655,12 +636,10 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ImdbDatasetImportCountsAConcurrentInsertAsSkipped()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_concurrent").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_concurrent");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
-        await using (var setup = new MediaDockDbContext(options))
-            await setup.Database.MigrateAsync();
+
         var stagingDirectory = Path.Combine(Path.GetFullPath("../../../../../../.test-tmp", AppContext.BaseDirectory),
             $"imdb-stage-{Guid.NewGuid():N}");
         var ratings = CompressSnapshot("tconst\taverageRating\tnumVotes\ntt0000001\t8.0\t100\n");
@@ -714,15 +693,14 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ImdbDatasetImportRecoversInterruptedStage()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_interrupted").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_interrupted");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         var now = DateTimeOffset.UtcNow;
         long jobId;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             var job = new BackgroundJob { JobType = "imdb_dataset_import", Trigger = "manual", Status = "running",
                 EnqueuedAt = now, StartedAt = now, CurrentStage = "imdb_dataset_basics",
                 InputJson = "{\"fromYear\":1,\"toYear\":9999,\"minimumRating\":0,\"minimumVotes\":0,\"dryRun\":true}" };
@@ -744,18 +722,22 @@ public sealed class BackgroundJobExecutionTests
         Assert.Contains("Start a new job", recovered.ResultSummary.Value.GetProperty("error").GetString());
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobImdbRatingExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ImdbRatingRefreshHandlerRecoversInterruptedJobAndReportsSuccessfulStages()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_handler").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_handler");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         var now = DateTimeOffset.UtcNow;
         long interruptedId;
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.ImdbTitles.Add(new ImdbTitle { ImdbId = "tt0000001", Year = TimeZoneInfo.ConvertTime(now,
                 TimeZoneInfo.FindSystemTimeZoneById("Europe/Sofia")).Year, ImdbRating = 5m, ImdbVotes = 100, UpdatedAt = now });
             var interrupted = new BackgroundJob { JobType = "imdb_rating_refresh", Trigger = "manual", Status = "running",
@@ -810,14 +792,9 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ImdbRatingRefreshInvalidSnapshotPersistsSafeFailureType()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_refresh_invalid_job").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_refresh_invalid_job");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
-        await using (var setup = new MediaDockDbContext(options))
-        {
-            await setup.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(
             connectionString,
@@ -840,11 +817,15 @@ public sealed class BackgroundJobExecutionTests
         Assert.Contains("gzip", completed.ResultSummary.Value.GetProperty("error").GetString());
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobIngestionExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ApiHostedDispatcherCompletesManualScanAndAssociatesScanRun()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_background_scan_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_background_scan_execution_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
@@ -852,7 +833,7 @@ public sealed class BackgroundJobExecutionTests
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             await ConfigureSettingsAsync(db, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync();
         }
@@ -888,8 +869,7 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ApiHostedDispatcherCachesScheduledRssFeedForCatalogPreview()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_scheduled_rss_preview_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_scheduled_rss_preview_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
@@ -899,7 +879,7 @@ public sealed class BackgroundJobExecutionTests
         long jobId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             db.Sources.Add(new Source
             {
                 StableKey = "scheduled-preview-movie",
@@ -955,8 +935,7 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task FailedEntryRecheckJobReprocessesStoredParseLogPayload()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_failed_recheck_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_failed_recheck_execution_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
@@ -964,7 +943,7 @@ public sealed class BackgroundJobExecutionTests
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var processedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
             var source = new Infrastructure.Persistence.Entities.Source
             {
@@ -1028,20 +1007,20 @@ public sealed class BackgroundJobExecutionTests
         Assert.Equal("succeeded", (await verificationDb.ScanRuns.SingleAsync()).Status);
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobAwardsExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ApiHostedDispatcherExecutesQueuedOscarImportAndCleansUploadBytes()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_background_job_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_background_job_execution_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
@@ -1087,17 +1066,12 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ApiHostedDispatcherExecutesQueuedGoldenGlobeImportAndCleansUploadBytes()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_job_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_job_execution_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
@@ -1143,18 +1117,22 @@ public sealed class BackgroundJobExecutionTests
         Assert.Null(storedJob.InputBytes);
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobImdbEnrichmentExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ApiHostedDispatcherImportsAndEnrichesAnImdbTsvDataset()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_title_import_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_title_import_execution_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             await ConfigureSettingsAsync(db, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync();
         }
@@ -1234,8 +1212,7 @@ public sealed class BackgroundJobExecutionTests
     [Fact]
     public async Task ApiHostedDispatcherEnrichesOnlyTheQueuedOwnersRatedImdbTitles()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_ratings_enrichment_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_ratings_enrichment_execution_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -1245,7 +1222,7 @@ public sealed class BackgroundJobExecutionTests
         var enqueuedAt = DateTimeOffset.UtcNow;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var owner = new Infrastructure.Persistence.Entities.User
             {
                 NormalizedEmail = "enrichment-owner@example.com",
@@ -1368,16 +1345,20 @@ public sealed class BackgroundJobExecutionTests
         Assert.All(events, jobEvent => Assert.DoesNotContain("tt1111111", jobEvent.Message, StringComparison.Ordinal));
     }
 
+}
+
+[Trait("Category", "Api")]
+public sealed class BackgroundJobGoldenGlobeExecutionTests : BackgroundJobExecutionTestSupport
+{
     [Fact]
     public async Task ApiHostedDispatcherRefreshesManualGoldenGlobeLinkByExactImdbId()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_manual_refresh_execution_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_manual_refresh_execution_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             await ConfigureSettingsAsync(db, DateTimeOffset.UtcNow);
             var goldenGlobeTitle = new Infrastructure.Persistence.Entities.GoldenGlobeTitle
             {
@@ -1438,7 +1419,27 @@ public sealed class BackgroundJobExecutionTests
         Assert.Equal(8.7m, film.ImdbRating);
     }
 
-    private static async Task ConfigureSettingsAsync(MediaDockDbContext db, DateTimeOffset updatedAt)
+}
+
+public abstract class BackgroundJobExecutionTestSupport
+{
+    protected sealed class EpgOfflineSource : IEpgSource
+    {
+        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default)
+        {
+            var start = DateTimeOffset.UtcNow.AddDays(1);
+            var slot = new EpgSlot("btv.bg", start, start.AddHours(1), "Film", null, EpgTitleParser.Parse("Film"));
+            return Task.FromResult(new EpgDownloadResult(new EpgSnapshot([slot], [], new HashSet<string>()), 200, 1, "fixture"));
+        }
+    }
+
+    protected sealed class EpgFailingSource : IEpgSource
+    {
+        public Task<EpgDownloadResult> DownloadAsync(IReadOnlySet<string> activeChannelIds, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("private transport detail", null, HttpStatusCode.ServiceUnavailable);
+    }
+
+    protected static async Task ConfigureSettingsAsync(MediaDockDbContext db, DateTimeOffset updatedAt)
     {
         var settings = await db.Settings.SingleAsync();
         settings.OmdbApiKey = "synthetic-test-key";
@@ -1446,12 +1447,12 @@ public sealed class BackgroundJobExecutionTests
         settings.UpdatedAt = updatedAt;
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    protected sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class BackgroundJobsApiFactory(
+    protected sealed class BackgroundJobsApiFactory(
         string connectionString,
         HttpMessageHandler? messageHandler = null,
         IRssFeedTransport? rssFeedTransport = null,
@@ -1515,7 +1516,7 @@ public sealed class BackgroundJobExecutionTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(snapshot) });
     }
 
-    private static byte[] CompressSnapshot(string contents)
+    protected static byte[] CompressSnapshot(string contents)
     {
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionMode.Compress, leaveOpen: true))
@@ -1533,7 +1534,7 @@ public sealed class BackgroundJobExecutionTests
             });
     }
 
-    private sealed class OmdbRecoveryHandler : HttpMessageHandler
+    protected sealed class OmdbRecoveryHandler : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
 
@@ -1551,13 +1552,13 @@ public sealed class BackgroundJobExecutionTests
         }
     }
 
-    private sealed class StaticRssFeedTransport(byte[] body) : IRssFeedTransport
+    protected sealed class StaticRssFeedTransport(byte[] body) : IRssFeedTransport
     {
         public Task<byte[]> FetchAsync(string url, CancellationToken cancellationToken = default) =>
             Task.FromResult(body);
     }
 
-    private sealed class OmdbSuccessHandler : HttpMessageHandler
+    protected sealed class OmdbSuccessHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -1569,7 +1570,7 @@ public sealed class BackgroundJobExecutionTests
             });
     }
 
-    private sealed class ManualGoldenGlobeOmdbHandler : HttpMessageHandler
+    protected sealed class ManualGoldenGlobeOmdbHandler : HttpMessageHandler
     {
         public List<Uri> RequestUris { get; } = [];
 
@@ -1587,7 +1588,7 @@ public sealed class BackgroundJobExecutionTests
         }
     }
 
-    private sealed class PersonalRatingsOmdbHandler : HttpMessageHandler
+    protected sealed class PersonalRatingsOmdbHandler : HttpMessageHandler
     {
         public List<Uri> RequestUris { get; } = [];
 

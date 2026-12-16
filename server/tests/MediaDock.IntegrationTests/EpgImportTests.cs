@@ -15,11 +15,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task RefreshUsesActiveDatabaseChannelsAndAssociatesAppliedDataWithJob()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_refresh").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_refresh");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var inactive = await db.EpgChannels.SingleAsync(channel => channel.ExternalChannelId == "nova.bg");
         inactive.IsActive = false;
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
@@ -40,11 +38,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task RefreshRejectsChannelChangesDuringDownloadWithoutWritingAirings()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_channel_race").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_channel_race");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
         var job = new BackgroundJob { JobType = "epg_refresh", Trigger = "manual", Status = "queued", EnqueuedAt = now };
         db.BackgroundJobs.Add(job);
@@ -61,11 +57,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task RefreshDoesNotRewriteAiringThatStartsDuringDownload()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_started_during_download").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_started_during_download");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var before = new DateTimeOffset(2026, 12, 12, 7, 59, 0, TimeSpan.Zero);
         var importer = new EpgFixtureImporter(db);
         await using (var input = Compress("<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Old</title></programme></tv>"))
@@ -101,11 +95,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task FixtureReimportKeepsIdentityAndRejectsInvalidInputAtomically()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_import").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_import");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var inactive = await db.EpgChannels.SingleAsync(channel => channel.ExternalChannelId == "nova.bg");
         inactive.IsActive = false;
         await db.SaveChangesAsync();
@@ -161,11 +153,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task DifferentDescriptionsOnSameChannelShareSeriesIdentityAcrossImports()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_description_series").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_description_series");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var importer = new EpgFixtureImporter(db);
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
         const string first = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Investigation</title><desc>First</desc></programme></tv>";
@@ -204,11 +194,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task SeriesInferenceUsesNormalizedDescriptionsOnlyWithinTheSameChannel()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_local_descriptions").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_local_descriptions");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         const string xml = """
             <tv>
               <programme channel="btv.bg" start="20261212100000 +0200"><title>Film</title><desc>Same story</desc></programme>
@@ -228,11 +216,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task DifferentDescriptionsInOneSnapshotShareOneSeries()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_batch_series").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_batch_series");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         const string xml = """
             <tv>
               <programme channel="btv.bg" start="20261212100000 +0200"><title>Investigation</title><desc>First</desc></programme>
@@ -252,11 +238,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task ReclassifyConsolidatesExistingTitlesAndPreservesRelatedData()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_existing_series").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_existing_series");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
         var channelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "btv.bg").Select(item => item.Id).SingleAsync();
         var first = new EpgTitle { Title = "Investigation", NormalizedName = "investigation", Description = "First" };
@@ -309,11 +293,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task ReclassifyDoesNotMergeConflictingManualTypesOrOtherChannels()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_series_conflicts").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_series_conflicts");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var channelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "btv.bg").Select(item => item.Id).SingleAsync();
         var otherChannelId = await db.EpgChannels.Where(item => item.ExternalChannelId == "nova.bg").Select(item => item.Id).SingleAsync();
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
@@ -351,11 +333,9 @@ public sealed class EpgImportTests
     [Fact]
     public async Task RepeatSuffixDoesNotCreateAnotherTitleIdentity()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_repeat_suffix").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_repeat_suffix");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
         var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
         const string xml = """
             <tv>
@@ -380,11 +360,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task ReplacesOnlyProvenFutureIntervalsAndRetainsCoverageOnPartialInput()
         {
-                await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_coverage").Build();
-                await postgres.StartAsync();
+                await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_coverage");
                 var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
                 await using var db = new MediaDockDbContext(options);
-                await db.Database.MigrateAsync();
                 var importer = new EpgFixtureImporter(db);
                 var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
                 const string initial = """
@@ -432,11 +410,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task PromotesTemporaryIdentityAndConsolidatesDifferentDescriptions()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_identity").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_identity");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
             const string temporary = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Same</title></programme></tv>";
@@ -459,11 +435,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task UnknownRejectedDatePreventsProvenReplacement()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_rejected").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_rejected");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
             const string initial = "<tv><programme channel='btv.bg' start='20261212100000 +0200' stop='20261212120000 +0200'><title>Old</title></programme></tv>";
@@ -481,11 +455,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task CleanupUsesCalendarMonthAndPreservesTitleIdentities()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_retention").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_retention");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             const string xml = """
                 <tv>
@@ -515,11 +487,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task ManualShowClassificationSurvivesNumberedEpisodesAndChangingDescriptions()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_manual").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_manual");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             var now = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
             const string first = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Programme</title><desc>First</desc></programme></tv>";
@@ -549,11 +519,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task SummaryGroupsRepeatsAndKeepsUnconfirmedOnlyRows()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_summary").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_summary");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             const string xml = """
                 <tv>
@@ -586,11 +554,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task DatabaseFailureRollsBackEarlierWrites()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_rollback").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_rollback");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
             var xml = $"<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Valid</title></programme><programme channel='btv.bg' start='20261212110000 +0200'><title>{new string('X', 1001)}</title></programme></tv>";
             await using (var input = Compress(xml))
@@ -607,11 +573,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task ConflictingManualClassificationDoesNotClaimLocalKey()
         {
-            await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_manual_conflict").Build();
-            await postgres.StartAsync();
+            await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_manual_conflict");
             var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
             await using var db = new MediaDockDbContext(options);
-            await db.Database.MigrateAsync();
             var importer = new EpgFixtureImporter(db);
                         const string xml = "<tv><programme channel='btv.bg' start='20261212100000 +0200'><title>Same</title><desc>First</desc></programme></tv>";
             await using (var input = Compress(xml)) { await importer.ImportAsync(input, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero)); }
@@ -630,11 +594,9 @@ public sealed class EpgImportTests
         [Fact]
         public async Task BatchOrderDoesNotPromoteAmbiguousIdentityOrRewriteStartedAiring()
         {
-                await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_batch_order").Build();
-                await postgres.StartAsync();
+                await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_batch_order");
                 var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
                 await using var db = new MediaDockDbContext(options);
-                await db.Database.MigrateAsync();
                 var importer = new EpgFixtureImporter(db);
                 var now = new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
                 const string initial = """

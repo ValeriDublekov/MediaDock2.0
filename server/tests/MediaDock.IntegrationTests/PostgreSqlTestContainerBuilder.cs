@@ -10,6 +10,7 @@ internal static class PostgreSqlTestContainerBuilder
             .WithDatabase(database)
             .WithUsername("mediadock")
             .WithPassword("mediadock_test")
+            .WithCommand("-c", "max_connections=300")
             .WithPortBinding(5432, true)
             .WithCreateParameterModifier(parameters =>
             {

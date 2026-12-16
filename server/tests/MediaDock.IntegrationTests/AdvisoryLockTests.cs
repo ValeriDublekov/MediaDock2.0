@@ -10,8 +10,7 @@ public sealed class AdvisoryLockTests
     [Fact]
     public async Task PostgreSqlAdvisoryLockPreventsConcurrentScansAndAllowsTheNextRun()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_advisory_lock_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_advisory_lock_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())

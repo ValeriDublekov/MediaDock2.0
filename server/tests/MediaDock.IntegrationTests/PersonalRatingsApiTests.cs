@@ -38,8 +38,7 @@ public sealed class PersonalRatingsApiTests
         const string imdbId = "tt12345678";
         const string subject = "manual-imdb-owner";
         const string email = "manual-imdb-owner@example.com";
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_manual_imdb_title_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_manual_imdb_title_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -47,7 +46,7 @@ public sealed class PersonalRatingsApiTests
         long ownerId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var owner = new User
             {
@@ -143,15 +142,14 @@ public sealed class PersonalRatingsApiTests
     {
         const string subject = "all-type-state-owner";
         const string email = "all-type-state-owner@example.com";
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_all_type_personal_state_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_all_type_personal_state_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var owner = new User
             {
@@ -250,8 +248,7 @@ public sealed class PersonalRatingsApiTests
     [Fact]
     public async Task DeleteRemovesOnlyManuallyAddedRatingsOwnedByTheActiveUser()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_ratings_delete_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_ratings_delete_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -260,7 +257,7 @@ public sealed class PersonalRatingsApiTests
         long otherOwnerId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject)
@@ -329,15 +326,14 @@ public sealed class PersonalRatingsApiTests
     [Fact]
     public async Task ListIsPagedSortedAndScopedToTheActiveUserInOpenMode()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_ratings_list_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_ratings_list_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject, string status = "active", string role = "user")
@@ -536,8 +532,7 @@ public sealed class PersonalRatingsApiTests
     [Fact]
     public async Task EnrichmentQueueIsOwnerScopedDeduplicatedAndOmitsRatingDataFromGlobalJobs()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_ratings_enrichment_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_ratings_enrichment_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -547,7 +542,7 @@ public sealed class PersonalRatingsApiTests
         long deferredUserId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject)
@@ -688,8 +683,7 @@ public sealed class PersonalRatingsApiTests
     [Fact]
     public async Task ImportIsScopedToCurrentActiveUserEvenWhenAccessControlIsOpen()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_ratings_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_ratings_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString).Options;
@@ -698,7 +692,7 @@ public sealed class PersonalRatingsApiTests
         long adminUserId;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject, string status = "active", string role = "user")

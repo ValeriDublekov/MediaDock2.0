@@ -10,8 +10,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task PersonalRatingDateMigrationBackfillsExistingNullDatesAndRequiresDate()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_personal_rating_date_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_personal_rating_date_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -54,8 +53,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task MovieRecommendationMigrationSeedsDefaultsAndPreservesOwnedData()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_movie_recommendation_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_movie_recommendation_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -210,8 +208,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task MovieRecommendationMigrationPreservesExistingSettings()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_movie_recommendation_settings_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_movie_recommendation_settings_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -285,8 +282,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task SystemSourceProfileMigrationPreservesUrlsAndMapsLegacySeriesToOngoing()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_source_profiles_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_source_profiles_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -359,14 +355,12 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task OscarMovieAllowsMissingImdbIdentityAndRequiresCanonicalReferenceWhenPresent()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_imdb_identity_constraint_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_imdb_identity_constraint_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 10, 20, 0, 0, 0, TimeSpan.Zero);
         db.ImdbTitles.AddRange(
@@ -411,8 +405,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task OscarIdentityMigrationRejectsPreexistingMismatchesWithoutChangingData()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_oscar_imdb_migration_preflight_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_oscar_imdb_migration_preflight_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -464,8 +457,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task GoldenGlobeGroupMigrationRejectsConflictingLinksAndStatesUntilReconciled()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_group_migration_preflight_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_group_migration_preflight_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -534,8 +526,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task SourceOwnedMovieMigrationBackfillsDetailsAndTransfersOnlyEnrichedFavorites()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_source_owned_movie_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_source_owned_movie_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -810,8 +801,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task SourceOwnedNominationMigrationRefusesRollbackWhenLegacyLinksAreNull()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_source_owned_nomination_rollback_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_source_owned_nomination_rollback_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -872,8 +862,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task MigrationCreatesSourceOwnedSchemaAndReleaseIdentityIsUnique()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -1007,14 +996,12 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task DatabaseEnforcesIdentityTimestampSingletonAndStatusConstraints()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_model_constraints_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_model_constraints_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 9, 30, 0, 0, 0, TimeSpan.Zero);
         var imdbTitle = new ImdbTitle { ImdbId = "tt12345678", UpdatedAt = now };
@@ -1173,8 +1160,7 @@ public sealed class PersistenceTests
     [Trait("Category", "Persistence")]
     public async Task SharedImdbMigrationBackfillsNormalizedIdsAndPreservesLocalMetadata()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_shared_imdb_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_shared_imdb_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())

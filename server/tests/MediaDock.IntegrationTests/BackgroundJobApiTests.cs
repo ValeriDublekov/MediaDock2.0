@@ -23,11 +23,10 @@ public sealed class BackgroundJobApiTests
     [Fact]
     public async Task EpgRefreshRequestsReuseActiveJob()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_epg_job_api").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_epg_job_api");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>().UseNpgsql(connectionString).Options;
-        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options)) { await db.Database.MigrateAsync(); }
+
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync("/api/background-jobs/epg-refresh/latest")).StatusCode);
@@ -49,17 +48,12 @@ public sealed class BackgroundJobApiTests
     [Fact]
     public async Task FailedEntryRecheckQueuesUnderTheRssScanLock()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_failed_recheck_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_failed_recheck_api_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
@@ -83,17 +77,12 @@ public sealed class BackgroundJobApiTests
     [Fact]
     public async Task ScanQueueAndGoldenGlobeJobsPersistSafelyAndRejectDuplicates()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_background_jobs_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_background_jobs_api_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
@@ -177,17 +166,12 @@ public sealed class BackgroundJobApiTests
     [Fact]
     public async Task ImdbRatingRefreshQueuesOnceAndReportsItsValidationStage()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_rating_refresh_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_rating_refresh_api_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
-        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();
@@ -225,15 +209,10 @@ public sealed class BackgroundJobApiTests
     [Fact]
     public async Task ImdbDatasetImportValidatesAndPersistsRequestsAcrossModes()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_dataset_job_api").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_dataset_job_api");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDock.Infrastructure.Persistence.MediaDockDbContext>()
             .UseNpgsql(connectionString).Options;
-        await using (var db = new MediaDock.Infrastructure.Persistence.MediaDockDbContext(options))
-        {
-            await db.Database.MigrateAsync();
-        }
 
         using var factory = new BackgroundJobsApiFactory(connectionString);
         using var client = factory.CreateClient();

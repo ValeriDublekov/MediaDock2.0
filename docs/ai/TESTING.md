@@ -61,6 +61,14 @@ The [unit-test project](../../server/tests/MediaDock.UnitTests/MediaDock.UnitTes
 
 The [integration-test project](../../server/tests/MediaDock.IntegrationTests/MediaDock.IntegrationTests.csproj) uses xUnit categories `Persistence`, `Ingestion`, `Infrastructure`, and `Api`. These tests require Docker and use disposable PostgreSQL containers rather than the Compose database.
 
+Integration tests share a loopback-bound PostgreSQL container per test process. A current-schema template is migrated once, and each ordinary test receives a uniquely named clone. The xUnit test framework disposes the shared container; each test disposes its own database after its contexts, connections, and hosted workers. Pooling is disabled and the container allows up to 300 connections so parallel tests do not accumulate idle pools. Lifecycle regression tests also create separate short-lived containers to exercise initialization and failure cleanup.
+
+Use `await using var database = await SharedPostgreSql.CreateDatabaseAsync("test_name");` for an ordinary database. Its schema is already migrated; do not call `MigrateAsync` again for ordinary setup. For migration, rollback, migration precondition, or initial-schema tests, pass `empty: true` and perform the migrations under test explicitly, even when such a scenario lives in an otherwise ordinary test class. API tests can use `CatalogApiTestHost.CreateAsync`, which owns its cloned database and disposes its host before dropping it. Do not connect to or modify the template from a test.
+
+Independent background-job execution classes run in parallel with separate databases and retain real hosted dispatchers where their behavior is under test. The default IMDb staging path is derived from the database identity; tests specifying a staging path must use a unique directory. Do not group these classes into a serialized collection or increase global parallelism merely to share infrastructure. Infrastructure tests cover concurrent initialization, clone isolation, failures, and cleanup of open connections.
+
+Three local full integration runs on 2026-12-16 passed 254/254 in 55.8-57.4 seconds wall-clock (56.5 seconds median), including build and startup. These figures are environment-dependent and do not represent the deployment gate. See the [performance plan](plans/integration-test-performance.md) for phase timings, TRX execution and remaining critical paths.
+
 ```powershell
 python -B scripts/run_tests.py server-unit --filter "Category=Parsing"
 python -B scripts/run_tests.py server-integration --filter "Category=Api"

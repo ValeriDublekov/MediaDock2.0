@@ -13,14 +13,13 @@ public sealed class RecoveryFencedQueryLedgerTests
     [Fact]
     public async Task QueryOutcomeCannotBeWrittenByExpiredLease()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_fenced_query_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_fenced_query_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         var now = DateTimeOffset.UtcNow;
         var operationId = Guid.NewGuid();
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.RecoveryOperations.Add(new RecoveryOperation
             {
                 Id = operationId, EvidenceFingerprint = "test-fingerprint", SourceId = 1,

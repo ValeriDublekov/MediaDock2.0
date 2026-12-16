@@ -17,8 +17,7 @@ public sealed class FavoritesApiTests
     [Fact]
     public async Task FavoritesAreScopedToCurrentActiveUserEvenWhenAccessControlIsOpen()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_favorites_owner_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_favorites_owner_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
@@ -30,7 +29,7 @@ public sealed class FavoritesApiTests
         const string seriesImdbId = "tt99887766";
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
 
             User CreateUser(string email, string subject, string status = "active", string role = "user")

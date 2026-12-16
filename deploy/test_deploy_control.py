@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +19,69 @@ VERIFY_SPEC = importlib.util.spec_from_file_location("verify_deployed_image", Pa
 assert VERIFY_SPEC is not None and VERIFY_SPEC.loader is not None
 verify_deployed_image = importlib.util.module_from_spec(VERIFY_SPEC)
 VERIFY_SPEC.loader.exec_module(verify_deployed_image)
+
+
+def find_bash() -> str | None:
+    if os.name == "nt":
+        git = shutil.which("git")
+        if git:
+            git_bash = Path(git).resolve().parent.parent / "bin" / "bash.exe"
+            if git_bash.is_file():
+                return str(git_bash)
+        return None
+    return shutil.which("bash")
+
+
+class GateTimingTests(unittest.TestCase):
+    def test_gate_records_timing_for_success_and_failure(self) -> None:
+        bash = find_bash()
+        if not bash:
+            self.skipTest("Bash is required to exercise the deployment gate")
+        source = Path(__file__).with_name("test.sh").read_text(encoding="utf-8")
+        function = source[source.index("run_logged() {"):source.index("\nprintf 'Validating commit")]
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory(dir=root / ".test-tmp") as temp_dir:
+            script = (
+                'TEMP_DIR="$1"\n'
+                + function
+                + '\nrun_logged success "successful step" sh -c "exit 0"\n'
+                + 'run_logged failure "failing step" sh -c "exit 7"\n'
+            )
+            result = subprocess.run(
+                [bash, "-c", script, "gate-timing-test", Path(temp_dir).as_posix()],
+                cwd=root, capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        timestamp = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}"
+        self.assertRegex(result.stdout, timestamp + r" \[success\] started: successful step")
+        self.assertRegex(result.stdout, timestamp + r" \[success\] passed in \d+ seconds")
+        self.assertRegex(result.stdout, timestamp + r" \[failure\] started: failing step")
+        self.assertRegex(result.stderr, timestamp + r" \[failure\] failed after \d+ seconds")
+
+    def test_deployment_stages_record_completion_and_failure(self) -> None:
+        bash = find_bash()
+        if not bash:
+            self.skipTest("Bash is required to exercise deployment stages")
+        source = Path(__file__).with_name("deploy.sh").read_text(encoding="utf-8")
+        functions = source[source.index("stage_begin() {"):source.index("\ncleanup() {")]
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory(dir=root / ".test-tmp") as temp_dir:
+            log_file = Path(temp_dir) / "deploy.log"
+            script = (
+                'log_file="$1"\n' + functions
+                + '\nstage_begin staging-gate\nstage_end\nstage_begin backup\nstage_failed\n'
+            )
+            result = subprocess.run(
+                [bash, "-c", script, "deployment-timing-test", log_file.as_posix()],
+                cwd=root, capture_output=True, text=True, check=False,
+            )
+            log = log_file.read_text(encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        timestamp = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}"
+        self.assertRegex(log, timestamp + r" \[staging-gate\] started")
+        self.assertRegex(log, timestamp + r" \[staging-gate\] completed in \d+ seconds")
+        self.assertRegex(log, timestamp + r" \[backup\] started")
+        self.assertRegex(log, timestamp + r" \[backup\] failed after \d+ seconds")
 
 
 class DeployedImageVerificationTests(unittest.TestCase):

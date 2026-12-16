@@ -13,14 +13,12 @@ public sealed class GoldenGlobeEnrichmentRepositoryTests
     [Fact]
     public async Task SaveOutcomeUpdatesEveryNominationForOnlyTheSelectedFilmAndYear()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_enrichment_save_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_enrichment_save_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var award = new GoldenGlobeAward { Name = "Best Picture" };
         var movieGroup = CreateGroup("Grouped Film", 2025);
@@ -93,14 +91,12 @@ public sealed class GoldenGlobeEnrichmentRepositoryTests
     [Fact]
     public async Task SaveOutcomeCorrectsTheTypeForTheMatchedNominationGroup()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_type_correction_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_type_correction_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var award = new GoldenGlobeAward { Name = "Television Motion Picture" };
         var matchedGroup = CreateGroup("Too Big To Fail", 2012, "not_found", 1, nomineeType: "series");
@@ -139,14 +135,12 @@ public sealed class GoldenGlobeEnrichmentRepositoryTests
     [Fact]
     public async Task SaveOutcomeMergesIntoExistingManualTargetWithoutReplacingItsLink()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_manual_type_merge_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_manual_type_merge_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var award = new GoldenGlobeAward { Name = "Manual Type Merge Award" };
         var sourceGroup = CreateGroup("Type Merge Film", 2012, "not_found", 1, nomineeType: "series");
@@ -182,14 +176,12 @@ public sealed class GoldenGlobeEnrichmentRepositoryTests
     [Fact]
     public async Task GetEligibleCandidatesGroupsEligibleNominationsAndOrdersNewestFirst()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_enrichment_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_enrichment_test");
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())
             .Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
 
         var now = new DateTimeOffset(2026, 10, 5, 12, 0, 0, TimeSpan.Zero);
         var award = new GoldenGlobeAward { Name = "Best Motion Picture" };
@@ -256,11 +248,10 @@ public sealed class GoldenGlobeEnrichmentRepositoryTests
     [Fact]
     public async Task ManualLinkVersionPreventsStaleAndAutomaticOutcomesFromReplacingTheSelection()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_manual_version_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_manual_version_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var award = new GoldenGlobeAward { Name = "Version Guard Award" };
         var group = CreateGroup("Versioned Film", 2025);
         group.ImdbId = "tt12345678";

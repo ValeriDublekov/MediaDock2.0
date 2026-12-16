@@ -21,15 +21,14 @@ public sealed class ImdbTitlesApiTests
         const string ownerEmail = "imdb-titles-owner@example.com";
         const string otherSubject = "imdb-titles-other";
         const string otherEmail = "imdb-titles-other@example.com";
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_imdb_titles_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_imdb_titles_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(connectionString)
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var now = DateTimeOffset.UtcNow;
             var owner = CreateUser(ownerEmail, ownerSubject, now);
             var other = CreateUser(otherEmail, otherSubject, now);

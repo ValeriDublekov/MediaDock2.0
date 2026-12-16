@@ -12,14 +12,13 @@ public sealed class RecoveryAiDecisionStoreTests
     [Fact]
     public async Task DecisionAndCheckpointSurviveRestartAndFenceExpiredWorkers()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_ai_decision_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_ai_decision_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         var now = DateTimeOffset.UtcNow;
         var operationId = Guid.NewGuid();
         await using (var setup = new MediaDockDbContext(options))
         {
-            await setup.Database.MigrateAsync();
+
             setup.RecoveryOperations.Add(new RecoveryOperation
             {
                 Id = operationId, EvidenceFingerprint = new string('A', 64), SourceId = 1,
@@ -56,11 +55,10 @@ public sealed class RecoveryAiDecisionStoreTests
     [Fact]
     public async Task CompletedRecommendationIsCheckpointedAndNeverReservedAgain()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_ai_completed_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_ai_completed_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var id = Guid.NewGuid();
         db.RecoveryOperations.Add(new RecoveryOperation
@@ -88,11 +86,10 @@ public sealed class RecoveryAiDecisionStoreTests
     [Fact]
     public async Task InvalidAndUnknownSelectionsAreNeverPersistedAsCandidates()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_recovery_ai_invalid_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recovery_ai_invalid_test");
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new MediaDockDbContext(options);
-        await db.Database.MigrateAsync();
+
         var now = DateTimeOffset.UtcNow;
         var id = Guid.NewGuid();
         db.RecoveryOperations.Add(new RecoveryOperation

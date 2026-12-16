@@ -10,8 +10,7 @@ public sealed class RecommendationVoteInvalidationTests
     [Fact]
     public async Task ScoringFormulaMigrationMarksExistingMovieWeightsDirty()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_vote_formula_migration_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_vote_formula_migration_test", empty: true);
 
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
             .UseNpgsql(postgres.GetConnectionString())

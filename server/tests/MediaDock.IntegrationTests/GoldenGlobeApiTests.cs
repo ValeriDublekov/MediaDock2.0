@@ -25,8 +25,7 @@ public sealed class GoldenGlobeApiTests
     [Fact]
     public async Task CatalogGroupsNominationsFiltersAndPaginatesFilms()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_api_test");
 
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>()
@@ -34,7 +33,7 @@ public sealed class GoldenGlobeApiTests
             .Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var bestPicture = new GoldenGlobeAward { Name = "Best Motion Picture" };
             var bestDirector = new GoldenGlobeAward { Name = "Best Director" };
             var aFilmMovie = CreateGroup("A Film", 2025, imdbId: "tt12345678", enrichmentStatus: "enriched");
@@ -251,13 +250,12 @@ public sealed class GoldenGlobeApiTests
     [Fact]
     public async Task CatalogReadsCanonicalMetadataWhenCacheIsExpiredOrMissing()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_canonical_metadata_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_canonical_metadata_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var award = new GoldenGlobeAward { Name = "Best Motion Picture" };
             db.ImdbTitles.AddRange(
                 CreateImdbTitle("tt44556677", "movie", 8.2m, "https://example.test/canonical-film.jpg"),
@@ -307,8 +305,7 @@ public sealed class GoldenGlobeApiTests
     [Fact]
     public async Task CatalogReturnsSharedEnrichmentAfterImporterAddsAnotherNomination()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_new_nomination_api_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_new_nomination_api_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         const string initialCsv = """
@@ -322,7 +319,7 @@ public sealed class GoldenGlobeApiTests
             """;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var importer = new GoldenGlobeDatasetImporter(db);
             await importer.ImportAsync(Encoding.UTF8.GetBytes(initialCsv));
             var group = await db.GoldenGlobeTitles.SingleAsync(row => row.Title == "Shared API Film");
@@ -353,13 +350,12 @@ public sealed class GoldenGlobeApiTests
     [Fact]
     public async Task ManualImdbLinkNormalizesQueuesIdempotentlyAndClearsByExactFilmGroup()
     {
-        await using var postgres = PostgreSqlTestContainerBuilder.Create("mediadock_golden_globe_manual_link_test").Build();
-        await postgres.StartAsync();
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_manual_link_test");
         var connectionString = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
         await using (var db = new MediaDockDbContext(options))
         {
-            await db.Database.MigrateAsync();
+
             var group = CreateGroup("A: Film", 2025);
             group.EnrichmentStatus = "temporary_error";
             group.EnrichmentAttemptCount = 2;
