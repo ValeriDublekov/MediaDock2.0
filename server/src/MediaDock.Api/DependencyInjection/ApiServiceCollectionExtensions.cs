@@ -116,6 +116,8 @@ public static class ApiServiceCollectionExtensions
 		services.AddScoped<IGoldenGlobeApiService, GoldenGlobeApiService>();
 		services.AddScoped<ISourceSettingsApiService, SourceSettingsApiService>();
 		services.AddScoped<GeminiRuntimeConfigurationReader>();
+		services.AddHttpClient<GeminiPromptService>(client => client.Timeout = TimeSpan.FromSeconds(60))
+			.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 		services.AddScoped<IRecommendationSettingsApiService, RecommendationSettingsApiService>();
 		services.AddScoped<IOperationalHistoryApiService, OperationalHistoryApiService>();
 		services.AddScoped<IReadinessService, ReadinessService>();

@@ -128,6 +128,13 @@ internal static class SourceSettingsEndpoints
             .WithSummary("Get the last 30 Pacific days of locally reserved Gemini requests.")
             .RequireAuthorization(AccessPolicies.Administrator);
 
+        app.MapPost("/api/settings/providers/gemini/prompt", async Task<Ok<GeminiPromptResponse>> (
+            GeminiPromptRequest request, GeminiPromptService service, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.SendAsync(request, cancellationToken)))
+            .WithName("SendGeminiPrompt")
+            .WithSummary("Send an administrator's prompt to Gemini without additional instructions.")
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/api/settings/providers/omdb", async Task<Ok<ProviderSettingsResponse>> (
             ISourceSettingsApiService service,
             CancellationToken cancellationToken) =>

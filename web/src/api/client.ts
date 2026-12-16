@@ -35,6 +35,7 @@ import type {
   GeminiSettings,
   GeminiSettingsInput,
   GeminiDailyUsage,
+  GeminiPromptResponse,
   MovieAwardRecognition,
   MovieTablesDashboard,
   Occurrence,
@@ -426,6 +427,10 @@ export function getGeminiSettings(fetcher?: typeof fetch) {
 
 export function getGeminiDailyUsage(fetcher?: typeof fetch) {
   return requestJson<GeminiDailyUsage[]>('/settings/providers/gemini/usage', {}, fetcher)
+}
+
+export function sendGeminiPrompt(prompt: string, fetcher?: typeof fetch) {
+  return requestJson<GeminiPromptResponse>('/settings/providers/gemini/prompt', { method: 'POST', body: JSON.stringify({ prompt }) }, fetcher)
 }
 
 export function updateGeminiSettings(input: GeminiSettingsInput, fetcher?: typeof fetch) {

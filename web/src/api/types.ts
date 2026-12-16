@@ -424,6 +424,11 @@ export interface GeminiDailyUsage {
   reservedRequests: number
 }
 
+export interface GeminiPromptResponse {
+  text: string
+  providerResponse: unknown
+}
+
 export interface GeminiSettingsInput extends Omit<GeminiSettings, 'apiKeyConfigured'> {
   apiKey: string | null
   clearApiKey: boolean
