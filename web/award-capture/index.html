@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Awards Capture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Awards Capture</h1>
+      <form>
+        <label>Result evidence
+          <select name="results">
+            <option value="unknown">Unconfirmed</option>
+            <option value="pending">Nominations announced</option>
+            <option value="final">Results announced</option>
+          </select>
+        </label>
+        <label>Oscar ceremony number <input name="ceremony" type="number" min="1" step="1"></label>
+        <button type="submit">Scan active tab</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <ul id="categories" aria-label="Captured categories" hidden></ul>
+      <div id="exports" hidden>
+        <button id="capture" type="button">Export JSON</button>
+        <button id="diagnostics" type="button">Export redacted diagnostics</button>
+      </div>
+    </main>
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

@@ -247,7 +247,7 @@ public static class MovieRecommendationScorer
             .ThenBy(awardEvent => awardEvent.CategoryKey, StringComparer.Ordinal)
             .ThenBy(awardEvent => awardEvent.CategoryName, StringComparer.Ordinal);
 
-    private static decimal GetDefaultAwardPoints(
+    internal static decimal GetDefaultAwardPoints(
         string awardSource,
         bool isWinner,
         MovieRecommendationScoringSettings settings) =>

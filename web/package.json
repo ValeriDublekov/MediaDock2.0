@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:award-capture": "node award-capture/build.mjs",
+    "capture:awards": "node award-capture/capture.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run --environment jsdom"
@@ -24,6 +26,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^30.1.1",
     "oxlint": "^1.81.0",
+    "playwright": "^1.66.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
     "vitest": "^5.0.2"
