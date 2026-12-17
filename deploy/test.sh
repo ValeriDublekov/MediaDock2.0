@@ -53,7 +53,8 @@ fi
 
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$TEMP_DIR"' EXIT
-mkdir -p "$TEMP_DIR/nuget" "$TEMP_DIR/test-tmp"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/mediadock-next-gate"
+mkdir -p "$CACHE_DIR/npm" "$CACHE_DIR/nuget" "$TEMP_DIR/test-tmp"
 
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
@@ -77,6 +78,22 @@ run_logged() {
     fi
 }
 
+run_gate_checks() {
+    local web_pid dotnet_pid web_status=0 dotnet_status=0
+
+    run_web_checks &
+    web_pid=$!
+    run_dotnet_checks &
+    dotnet_pid=$!
+
+    wait "$web_pid" || web_status=$?
+    wait "$dotnet_pid" || dotnet_status=$?
+    if (( web_status != 0 )); then
+        return "$web_status"
+    fi
+    return "$dotnet_status"
+}
+
 printf 'Validating commit %s\n' "$APP_COMMIT"
 
 web_command=(docker run --rm \
@@ -84,28 +101,32 @@ web_command=(docker run --rm \
     --env HOME=/tmp/npm-home \
     --env NO_COLOR=1 \
     --env npm_config_cache=/tmp/npm-cache \
+    --mount "type=bind,source=$CACHE_DIR/npm,target=/tmp/npm-cache" \
     --mount "type=bind,source=$APP_ROOT/web,target=/workspace" \
     --workdir /workspace \
     "$NODE_IMAGE" npm)
 
-run_logged web-install 'installing web dependencies' "${web_command[@]}" ci --no-audit --no-fund
-run_logged web-lint 'web lint' "${web_command[@]}" run lint
-run_logged web-test 'web tests' "${web_command[@]}" run test
-run_logged web-build 'web production build' "${web_command[@]}" run build
+run_web_checks() {
+    run_logged web-install 'installing web dependencies' "${web_command[@]}" ci --no-audit --no-fund
+    run_logged web-lint 'web lint' "${web_command[@]}" run lint
+    run_logged web-test 'web tests' "${web_command[@]}" run test
+    run_logged web-build 'web production build' "${web_command[@]}" run build
+}
 
-run_logged dotnet-unit '.NET unit tests' docker run --rm \
+run_dotnet_checks() {
+    run_logged dotnet-unit '.NET unit tests' docker run --rm \
     --user "$HOST_UID:$HOST_GID" \
     --env HOME=/tmp/dotnet-home \
     --env DOTNET_CLI_HOME=/tmp/dotnet-home \
     --env NUGET_PACKAGES=/tmp/nuget-packages \
     --mount "type=bind,source=$SERVER_ROOT,target=/workspace/server" \
-    --mount "type=bind,source=$TEMP_DIR/nuget,target=/tmp/nuget-packages" \
+    --mount "type=bind,source=$CACHE_DIR/nuget,target=/tmp/nuget-packages" \
     --mount "type=bind,source=$TEMP_DIR/test-tmp,target=/workspace/.test-tmp" \
     --workdir /workspace/server \
     "$DOTNET_SDK_IMAGE" \
     dotnet test tests/MediaDock.UnitTests/MediaDock.UnitTests.csproj --configuration Release
 
-run_logged dotnet-integration '.NET integration tests with PostgreSQL' docker run --rm \
+    run_logged dotnet-integration '.NET integration tests with PostgreSQL' docker run --rm \
     --network host \
     --user "$HOST_UID:$HOST_GID" \
     --group-add "$DOCKER_SOCKET_GID" \
@@ -116,12 +137,15 @@ run_logged dotnet-integration '.NET integration tests with PostgreSQL' docker ru
     --env TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1 \
     --env TESTCONTAINERS_RYUK_DISABLED=true \
     --mount "type=bind,source=$SERVER_ROOT,target=/workspace/server" \
-    --mount "type=bind,source=$TEMP_DIR/nuget,target=/tmp/nuget-packages" \
+    --mount "type=bind,source=$CACHE_DIR/nuget,target=/tmp/nuget-packages" \
     --mount "type=bind,source=$TEMP_DIR/test-tmp,target=/workspace/.test-tmp" \
     --mount "type=bind,source=$DOCKER_SOCKET,target=/var/run/docker.sock" \
     --workdir /workspace/server \
     "$DOTNET_SDK_IMAGE" \
     dotnet test tests/MediaDock.IntegrationTests/MediaDock.IntegrationTests.csproj --configuration Release
+}
+
+run_gate_checks
 
 pushd "$APP_ROOT" >/dev/null
 run_logged compose-build 'API image build' env \

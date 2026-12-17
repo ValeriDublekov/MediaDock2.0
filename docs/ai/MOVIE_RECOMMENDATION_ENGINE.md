@@ -1,5 +1,7 @@
 # Movie and Series Recommendation Engine
 
+For proposed switchable algorithms, the optional IMDb minimum and the meaning of personal movie ratings, see [Recommendation experiments](plans/recommendation-algorithm-selection.md#recommendation-experiments). These are not current engine settings.
+
 ## Ownership and settings
 
 The engine scores canonical `imdb_titles` movie or series rows selected by the request. Its singleton `general_recommendation_settings` row stores the global calculation settings; recommendation coefficients remain request-local. Persisted vote weights and their recalculation workflow remain movie-only; series weights use the same normalizer over series vote counts at request time. No parallel catalog or `global_settings` table is used.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -30,7 +31,7 @@ using Microsoft.Extensions.Options;
 namespace MediaDock.IntegrationTests;
 
 [Trait("Category", "Api")]
-public sealed class PersonalRatingsApiTests
+public sealed class PersonalRatingsApiTests : PersonalRatingsApiTestSupport
 {
     [Fact]
     public async Task ManualImdbTitleCanBeAddedToFavoritesIgnoredTitlesAndPersonalRatings()
@@ -77,9 +78,8 @@ public sealed class PersonalRatingsApiTests
 
         using var factory = new ApiFactory(
             connectionString,
-            CreatePrincipal(subject, email),
             new StubOmdbClientFactory(imdbId));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient(subject, email);
 
         using var titleSearch = await client.PostAsJsonAsync(
             "/api/imdb-titles/manual-candidates",
@@ -197,10 +197,8 @@ public sealed class PersonalRatingsApiTests
             await db.SaveChangesAsync();
         }
 
-        using var factory = new ApiFactory(
-            connectionString,
-            CreatePrincipal(subject, email));
-        using var client = factory.CreateClient();
+        using var factory = new ApiFactory(connectionString);
+        using var client = factory.CreateAuthenticatedClient(subject, email);
 
         using var episodeFavoriteResponse = await client.PostAsJsonAsync(
             "/api/favorites",
@@ -299,14 +297,12 @@ public sealed class PersonalRatingsApiTests
             await db.SaveChangesAsync();
         }
 
-        using var anonymousFactory = new ApiFactory(connectionString);
-        using var anonymousClient = anonymousFactory.CreateClient();
+        using var factory = new ApiFactory(connectionString);
+        using var anonymousClient = factory.CreateClient();
         using var anonymousResponse = await anonymousClient.DeleteAsync("/api/personal-ratings/tt1234567");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
-        using var ownerFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-delete-owner", "ratings-delete-owner@example.com"));
-        using var ownerClient = ownerFactory.CreateClient();
+        using var ownerClient = factory.CreateAuthenticatedClient("ratings-delete-owner", "ratings-delete-owner@example.com");
         using var importedDeleteResponse = await ownerClient.DeleteAsync("/api/personal-ratings/tt1234568");
         Assert.Equal(HttpStatusCode.NotFound, importedDeleteResponse.StatusCode);
         using var otherOwnerDeleteResponse = await ownerClient.DeleteAsync("/api/personal-ratings/tt1234569");
@@ -323,6 +319,10 @@ public sealed class PersonalRatingsApiTests
             rating.ImdbId == "tt1234569" && rating.UserId == otherOwnerId && rating.IsManuallyAdded);
     }
 
+}
+
+public sealed class ListPersonalRatingsApiTests : PersonalRatingsApiTestSupport
+{
     [Fact]
     public async Task ListIsPagedSortedAndScopedToTheActiveUserInOpenMode()
     {
@@ -422,32 +422,22 @@ public sealed class PersonalRatingsApiTests
             await db.SaveChangesAsync();
         }
 
-        using var anonymousFactory = new ApiFactory(connectionString);
-        using var anonymousClient = anonymousFactory.CreateClient();
+        using var factory = new ApiFactory(connectionString);
+        using var anonymousClient = factory.CreateClient();
         using var anonymousResponse = await anonymousClient.GetAsync("/api/personal-ratings");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
-        using var unknownFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-list-unknown", "unknown@example.com"));
-        using var unknownClient = unknownFactory.CreateClient();
+        using var unknownClient = factory.CreateAuthenticatedClient("ratings-list-unknown", "unknown@example.com");
         using var unknownResponse = await unknownClient.GetAsync("/api/personal-ratings");
         Assert.Equal(HttpStatusCode.Forbidden, unknownResponse.StatusCode);
 
-        using var deactivatedFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-list-disabled", "list-disabled@example.com"));
-        using var deactivatedClient = deactivatedFactory.CreateClient();
+        using var deactivatedClient = factory.CreateAuthenticatedClient("ratings-list-disabled", "list-disabled@example.com");
         using var deactivatedResponse = await deactivatedClient.GetAsync("/api/personal-ratings");
         Assert.Equal(HttpStatusCode.Forbidden, deactivatedResponse.StatusCode);
 
-        using var firstFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-list-first", "list-first@example.com"));
-        using var firstClient = firstFactory.CreateClient();
-        using var secondFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-list-second", "list-second@example.com"));
-        using var secondClient = secondFactory.CreateClient();
-        using var adminFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-list-admin", "list-admin@example.com"));
-        using var adminClient = adminFactory.CreateClient();
+        using var firstClient = factory.CreateAuthenticatedClient("ratings-list-first", "list-first@example.com");
+        using var secondClient = factory.CreateAuthenticatedClient("ratings-list-second", "list-second@example.com");
+        using var adminClient = factory.CreateAuthenticatedClient("ratings-list-admin", "list-admin@example.com");
 
         using var defaultResponse = await firstClient.GetAsync("/api/personal-ratings");
         Assert.Equal(HttpStatusCode.OK, defaultResponse.StatusCode);
@@ -529,6 +519,10 @@ public sealed class PersonalRatingsApiTests
         Assert.Equal(0, adminPage.TotalPages);
     }
 
+}
+
+public sealed class EnrichmentPersonalRatingsApiTests : PersonalRatingsApiTestSupport
+{
     [Fact]
     public async Task EnrichmentQueueIsOwnerScopedDeduplicatedAndOmitsRatingDataFromGlobalJobs()
     {
@@ -603,20 +597,14 @@ public sealed class PersonalRatingsApiTests
             await db.SaveChangesAsync();
         }
 
-        using var anonymousFactory = new ApiFactory(connectionString);
-        using var anonymousClient = anonymousFactory.CreateClient();
+        using var factory = new ApiFactory(connectionString);
+        using var anonymousClient = factory.CreateClient();
         using var anonymousResponse = await anonymousClient.PostAsync("/api/personal-ratings/enrichment", content: null);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
-        using var firstFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-enrichment-first", "enrichment-first@example.com"));
-        using var firstClient = firstFactory.CreateClient();
-        using var secondFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-enrichment-second", "enrichment-second@example.com"));
-        using var secondClient = secondFactory.CreateClient();
-        using var deferredFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-enrichment-deferred", "enrichment-deferred@example.com"));
-        using var deferredClient = deferredFactory.CreateClient();
+        using var firstClient = factory.CreateAuthenticatedClient("ratings-enrichment-first", "enrichment-first@example.com");
+        using var secondClient = factory.CreateAuthenticatedClient("ratings-enrichment-second", "enrichment-second@example.com");
+        using var deferredClient = factory.CreateAuthenticatedClient("ratings-enrichment-deferred", "enrichment-deferred@example.com");
         var firstToken = await GetAntiforgeryTokenAsync(firstClient);
         var secondToken = await GetAntiforgeryTokenAsync(secondClient);
         var deferredToken = await GetAntiforgeryTokenAsync(deferredClient);
@@ -680,6 +668,10 @@ public sealed class PersonalRatingsApiTests
         Assert.Equal(secondUserId, jobs.Single(job => job.Id == secondJob.JobId).OwnerUserId);
     }
 
+}
+
+public sealed class ImportPersonalRatingsApiTests : PersonalRatingsApiTestSupport
+{
     [Fact]
     public async Task ImportIsScopedToCurrentActiveUserEvenWhenAccessControlIsOpen()
     {
@@ -728,8 +720,8 @@ public sealed class PersonalRatingsApiTests
             adminUserId = adminUser.Id;
         }
 
-        using var anonymousFactory = new ApiFactory(connectionString);
-        using var anonymousClient = anonymousFactory.CreateClient();
+        using var factory = new ApiFactory(connectionString);
+        using var anonymousClient = factory.CreateClient();
         var anonymousToken = await GetAntiforgeryTokenAsync(anonymousClient);
         using var anonymousResponse = await ImportAsync(
             anonymousClient,
@@ -738,9 +730,8 @@ public sealed class PersonalRatingsApiTests
             anonymousToken);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
-        using var unknownFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-unknown", "unknown@example.com"));
-        using var unknownClient = unknownFactory.CreateClient();
+        using var unknownFactory = new ApiFactory(connectionString);
+        using var unknownClient = unknownFactory.CreateAuthenticatedClient("ratings-unknown", "unknown@example.com");
         var unknownToken = await GetAntiforgeryTokenAsync(unknownClient);
         using var unknownResponse = await ImportAsync(
             unknownClient,
@@ -749,9 +740,8 @@ public sealed class PersonalRatingsApiTests
             unknownToken);
         Assert.Equal(HttpStatusCode.Forbidden, unknownResponse.StatusCode);
 
-        using var deactivatedFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-disabled", "disabled@example.com"));
-        using var deactivatedClient = deactivatedFactory.CreateClient();
+        using var deactivatedFactory = new ApiFactory(connectionString);
+        using var deactivatedClient = deactivatedFactory.CreateAuthenticatedClient("ratings-disabled", "disabled@example.com");
         var deactivatedToken = await GetAntiforgeryTokenAsync(deactivatedClient);
         using var deactivatedResponse = await ImportAsync(
             deactivatedClient,
@@ -760,15 +750,12 @@ public sealed class PersonalRatingsApiTests
             deactivatedToken);
         Assert.Equal(HttpStatusCode.Forbidden, deactivatedResponse.StatusCode);
 
-        using var firstFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-first", "first@example.com"));
-        using var firstClient = firstFactory.CreateClient();
-        using var secondFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-second", "second@example.com"));
-        using var secondClient = secondFactory.CreateClient();
-        using var adminFactory = new ApiFactory(
-            connectionString, CreatePrincipal("ratings-admin", "admin@example.com"));
-        using var adminClient = adminFactory.CreateClient();
+        using var firstFactory = new ApiFactory(connectionString);
+        using var firstClient = firstFactory.CreateAuthenticatedClient("ratings-first", "first@example.com");
+        using var secondFactory = new ApiFactory(connectionString);
+        using var secondClient = secondFactory.CreateAuthenticatedClient("ratings-second", "second@example.com");
+        using var adminFactory = new ApiFactory(connectionString);
+        using var adminClient = adminFactory.CreateAuthenticatedClient("ratings-admin", "admin@example.com");
         var firstToken = await GetAntiforgeryTokenAsync(firstClient);
         var secondToken = await GetAntiforgeryTokenAsync(secondClient);
         var adminToken = await GetAntiforgeryTokenAsync(adminClient);
@@ -889,7 +876,11 @@ public sealed class PersonalRatingsApiTests
         Assert.All(imdbTitles, title => Assert.Equal("pending", title.MetadataStatus));
     }
 
-    private static MultipartFormDataContent CreateUpload(
+}
+
+public abstract class PersonalRatingsApiTestSupport
+{
+    protected static MultipartFormDataContent CreateUpload(
         string csv,
         long? userId = null,
         string fileName = "ratings.csv")
@@ -902,7 +893,7 @@ public sealed class PersonalRatingsApiTests
         return content;
     }
 
-    private static async Task<HttpResponseMessage> ImportAsync(
+    protected static async Task<HttpResponseMessage> ImportAsync(
         HttpClient client,
         string path,
         string csv,
@@ -918,14 +909,14 @@ public sealed class PersonalRatingsApiTests
         return await client.SendAsync(request);
     }
 
-    private static async Task<HttpResponseMessage> EnqueueEnrichmentAsync(HttpClient client, string requestToken)
+    protected static async Task<HttpResponseMessage> EnqueueEnrichmentAsync(HttpClient client, string requestToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/personal-ratings/enrichment");
         request.Headers.Add("RequestVerificationToken", requestToken);
         return await client.SendAsync(request);
     }
 
-    private static async Task<string> GetAntiforgeryTokenAsync(HttpClient client)
+    protected static async Task<string> GetAntiforgeryTokenAsync(HttpClient client)
     {
         using var response = await client.GetAsync("/api/auth/antiforgery");
         response.EnsureSuccessStatusCode();
@@ -941,11 +932,21 @@ public sealed class PersonalRatingsApiTests
         new Claim("email_verified", "true")
     ], "test-google"));
 
-    private sealed class ApiFactory(
+    protected sealed class ApiFactory(
         string connectionString,
-        ClaimsPrincipal? principal = null,
         IOmdbClientFactory? omdbClientFactory = null) : WebApplicationFactory<Program>
     {
+        private readonly ConcurrentDictionary<string, ClaimsPrincipal> principals = new();
+
+        public HttpClient CreateAuthenticatedClient(string subject, string email)
+        {
+            var client = CreateClient();
+            var identity = Guid.NewGuid().ToString("N");
+            principals[identity] = CreatePrincipal(subject, email);
+            client.DefaultRequestHeaders.Add(TestAuthenticationOptions.IdentityHeader, identity);
+            return client;
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.ConfigureAppConfiguration((_, configuration) =>
@@ -961,7 +962,7 @@ public sealed class PersonalRatingsApiTests
                 services.AddAuthentication()
                     .AddScheme<TestAuthenticationOptions, TestAuthenticationHandler>(
                         TestAuthenticationOptions.Scheme,
-                        options => options.Principal = principal);
+                        options => options.Principals = principals);
                 services.PostConfigure<AuthenticationOptions>(options =>
                     options.DefaultAuthenticateScheme = TestAuthenticationOptions.Scheme);
                 if (omdbClientFactory is not null)
@@ -973,7 +974,7 @@ public sealed class PersonalRatingsApiTests
         }
     }
 
-    private sealed class StubOmdbClientFactory(string imdbId) : IOmdbClientFactory
+    protected sealed class StubOmdbClientFactory(string imdbId) : IOmdbClientFactory
     {
         public IOmdbClient Create(string apiKey, int dailyRequestLimit) => new StubOmdbClient(imdbId);
     }
@@ -1011,7 +1012,9 @@ public sealed class PersonalRatingsApiTests
     private sealed class TestAuthenticationOptions : AuthenticationSchemeOptions
     {
         public const string Scheme = "TestGoogle";
-        public ClaimsPrincipal? Principal { get; set; }
+        public const string IdentityHeader = "X-MediaDock-Test-Identity";
+        public IReadOnlyDictionary<string, ClaimsPrincipal> Principals { get; set; } =
+            new Dictionary<string, ClaimsPrincipal>();
     }
 
     private sealed class TestAuthenticationHandler(
@@ -1022,12 +1025,13 @@ public sealed class PersonalRatingsApiTests
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            if (Options.Principal is null)
+            if (!Request.Headers.TryGetValue(TestAuthenticationOptions.IdentityHeader, out var identity) ||
+                !Options.Principals.TryGetValue(identity.ToString(), out var principal))
             {
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            var ticket = new AuthenticationTicket(Options.Principal, TestAuthenticationOptions.Scheme);
+            var ticket = new AuthenticationTicket(principal, TestAuthenticationOptions.Scheme);
             return Task.FromResult(AuthenticateResult.Success(ticket));
         }
     }

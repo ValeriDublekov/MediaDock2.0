@@ -1,5 +1,34 @@
 # Integration Test Performance
 
+## December 17 Follow-up
+
+Persistence and personal ratings scenarios now run in independent xUnit
+classes without changing their databases, assertions, or migration paths.
+Personal ratings delete, list, and enrichment scenarios reuse one API host
+per scenario with separate client identities and cookies. Import keeps
+separate hosts because sharing them also shares the rate limiter and changed
+an expected successful response to HTTP 429.
+
+Three local full runs passed 254/254 in 54.2, 51.9, and 58.9 seconds
+(54.2 s median versus 56.5 s previously). The ranges overlap, so this is not
+a confirmed speedup. TRX intervals were 47.5, 44.3, and 51.1 seconds; in each
+run `RecoveryPilotApiTests.FixtureJobProposalSurvivesReloadAndRequiresManualConfirmation`
+finished last.
+
+The [deployment gate](../../../deploy/test.sh) now overlaps the web and .NET
+checks, waits for both even on failure, and builds the API validation image
+only if both pass. It reuses npm and NuGet download caches, not installed web
+dependencies, build outputs, or test results. Builds, restores and all
+validation steps still run. The separate deployment lock is unchanged.
+
+Deployment-host timings remain unverified: the journal needs interactive
+sudo access, and no deployment was started. From the existing SSH session,
+use `sudo journalctl -u mediadock-next-deploy.service --no-pager -n 900` to
+compare recent `staging-gate` and `dotnet-integration` durations by commit.
+Compare several deployments with similar host load, marking the first run
+with cold dependency caches separately. Sum neither the overlapping web
+and .NET step durations nor individual integration test durations.
+
 ## Follow-up Results
 
 On 2026-12-16, the background job execution scenarios were split into eight

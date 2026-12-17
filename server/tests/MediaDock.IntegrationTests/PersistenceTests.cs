@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediaDock.IntegrationTests;
 
-public sealed class PersistenceTests
+public sealed class PersistenceTests : PersistenceTestSupport
 {
     [Fact]
     [Trait("Category", "Persistence")]
@@ -278,6 +278,10 @@ public sealed class PersistenceTests
         Assert.Equal(10, recommendationSettings.LastVoteRecalculationPeriodYears);
     }
 
+}
+
+public sealed class SourceProfilePersistenceTests : PersistenceTestSupport
+{
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task SystemSourceProfileMigrationPreservesUrlsAndMapsLegacySeriesToOngoing()
@@ -351,6 +355,10 @@ public sealed class PersistenceTests
         });
     }
 
+}
+
+public sealed class AwardIdentityPersistenceTests : PersistenceTestSupport
+{
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task OscarMovieAllowsMissingImdbIdentityAndRequiresCanonicalReferenceWhenPresent()
@@ -522,6 +530,10 @@ public sealed class PersistenceTests
         Assert.Equal(2, stateGroup.Nominations.Count);
     }
 
+}
+
+public sealed class SourceOwnedIdentityPersistenceTests : PersistenceTestSupport
+{
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task SourceOwnedMovieMigrationBackfillsDetailsAndTransfersOnlyEnrichedFavorites()
@@ -858,6 +870,10 @@ public sealed class PersistenceTests
             await db.Database.GetAppliedMigrationsAsync());
     }
 
+}
+
+public sealed class SchemaConstraintPersistenceTests : PersistenceTestSupport
+{
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task MigrationCreatesSourceOwnedSchemaAndReleaseIdentityIsUnique()
@@ -1156,6 +1172,10 @@ public sealed class PersistenceTests
         });
     }
 
+}
+
+public sealed class SharedImdbPersistenceTests : PersistenceTestSupport
+{
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task SharedImdbMigrationBackfillsNormalizedIdsAndPreservesLocalMetadata()
@@ -1363,7 +1383,11 @@ public sealed class PersistenceTests
         Assert.Contains(await db.GoldenGlobeTitles.AsNoTracking().ToListAsync(), title => title.Title == "Legacy nominee");
     }
 
-    private static LegacyTitleRow CreateLegacyTitle(
+}
+
+public abstract class PersistenceTestSupport
+{
+    private protected static LegacyTitleRow CreateLegacyTitle(
         string title,
         string normalizedTitle,
         string? imdbId,
@@ -1381,7 +1405,7 @@ public sealed class PersistenceTests
         UpdatedAt = updatedAt
     };
 
-    private static User CreateUser(string email, DateTimeOffset now) => new()
+    protected static User CreateUser(string email, DateTimeOffset now) => new()
     {
         NormalizedEmail = email,
         GivenName = "Given",
@@ -1391,7 +1415,7 @@ public sealed class PersistenceTests
         UpdatedAt = now
     };
 
-    private static async Task AssertRejectedAsync(MediaDockDbContext db, object entity)
+    protected static async Task AssertRejectedAsync(MediaDockDbContext db, object entity)
     {
         db.Add(entity);
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());

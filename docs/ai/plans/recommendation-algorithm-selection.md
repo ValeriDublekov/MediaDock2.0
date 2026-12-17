@@ -8,7 +8,7 @@ Keep this as one master plan. Create phase detail files only when implementation
 
 ## Current Behavior and Local Hypothesis
 
-The authoritative decision owners are [MovieRecommendationsApiService.cs](../../../server/src/MediaDock.Api/Recommendations/MovieRecommendationsApiService.cs) for eligibility, input loading, ordering, and watched writes, and [MovieRecommendationScorer.cs](../../../server/src/MediaDock.Application/Recommendations/MovieRecommendationScorer.cs) for scoring. The [engine reference](../MOVIE_RECOMMENDATION_ENGINE.md) describes the current formulas; the [original plan](movie-recommendations.md) contains historical decisions and must not override current source.
+The authoritative decision owners are [MovieRecommendationsApiService.cs](../../../server/src/MediaDock.Api/Recommendations/MovieRecommendationsApiService.cs) for eligibility, input loading, ordering, and watched writes, and [MovieRecommendationScorer.cs](../../../server/src/MediaDock.Application/Recommendations/MovieRecommendationScorer.cs) for scoring. The [engine reference](../MOVIE_RECOMMENDATION_ENGINE.md) describes the current formulas.
 
 - Current candidates require enriched, titled canonical IMDb movie/series metadata, an IMDb rating, and a qualifying Oscar/Golden Globes nomination. Personalization adjusts award-category points using the active user's ratings.
 - Requests require three coefficients totaling one. Movie popularity weights are persisted; series weights are computed at request time. Results sort by score descending and IMDb ID ascending before paging.
@@ -17,6 +17,48 @@ The authoritative decision owners are [MovieRecommendationsApiService.cs](../../
 - [RecommendationsView.tsx](../../../web/src/features/recommendations/RecommendationsView.tsx) keeps filters and coefficients in component/request state. No algorithm selector or server-side personal algorithm preference exists.
 
 **Falsifiable hypothesis:** a content profile learned from high and low personal ratings will rank unseen titles more usefully than award-category personalization for users with sufficient metadata-backed ratings. The cheapest discriminating check is a deterministic fixture where two otherwise equivalent candidates differ only in affinity to positively/negatively rated genres; the alternative must separate them while the legacy scorer remains unchanged. A held-out evaluation must then test usefulness on real available data.
+
+## Recommendation Experiments
+
+These are design options, not runtime behavior or additional commitments for the first release. Keep the original Awards & Ratings selectable and unchanged by default. Compare one change at a time.
+
+### Movie selection and feedback
+
+The reported movie preference has two distinct thresholds. Neither should become a global default for other users or be assumed to apply to series.
+
+| Signal | Interpretation | Proposed use |
+| --- | --- | --- |
+| Public IMDb rating before viewing | The viewer usually skips movies below a chosen minimum. No fixed minimum was specified. | Offer an optional inclusive filter on the raw IMDb rating before ranking and paging, independent of the algorithm. Keep it off for legacy requests. Never infer an IMDb minimum of 7 from personal ratings. |
+| Personal rating of 7 | Usually liked. | Positive evidence, even when the viewer's average is higher than 7. |
+| Personal rating of 8 to 10 | Stronger positive evidence. | Rank stronger matches higher without treating 7 as a failure. |
+| Personal rating of 1 to 6 | Negative evidence; the viewer may not have finished the movie. | Learn from these examples. Do not infer completion, change watched exclusions or record an abandonment event from a rating alone. |
+| No personal rating | Unknown, possibly never considered because of the IMDb minimum. | Do not train as a dislike. |
+
+Apply the IMDb minimum to candidates, not to the viewer's training history. A previously rated movie remains informative even if its public rating now falls below the filter. Do not silently relax the minimum when the result set is empty.
+
+The mean-centered profile below can reverse the intended signal: with a personal mean of 8, a liked 7 contributes negatively. Compare it with a separate threshold-aware profile. One simple experiment uses signal strengths of -1 for 1-6, +1 for 7, +2 for 8 and +3 for 9-10. Test the sign at 6 and 7 regardless of the user's mean. These strengths are hypotheses, not a claim that every low rating means the same thing.
+
+### Switchable strategies
+
+Start with the existing baseline and Personal Taste. The next two independent options to try are Similar to My Favorites and Hidden Gems. Keep later experiments separately selectable rather than changing a released scorer in place.
+
+| Strategy | Question and experiment |
+| --- | --- |
+| Awards & Ratings V2 | Can we reduce popularity bias and preserve award differences above the current cap? Test a media-specific empirical Bayesian prior, rolling vote windows, popularity percentiles and gradual award saturation. Compare separate movie/series rating means and category confidence `n / (n + 10)` instead of a hard three-title cutoff. For series, discount repeated nominations across years. |
+| Personal Taste | Which features predict enjoyment? Start with the genre/director profile below. Compare threshold-aware feedback, confidence per feature, genre pairs, country, decade and runtime separately. A preference for sci-fi mysteries need not imply a preference for sci-fi comedies. |
+| Similar to My Favorites | Which rated titles resemble this candidate? Use content-based nearest neighbors across genres, director, year, country, runtime and optionally plot. Weight by similarity, include disliked neighbors and explain the strongest matches. This preserves distinct clusters of taste. |
+| Hidden Gems | Which less-known titles still look reliable? Try 45% Bayesian quality, 35% taste and 20% relative obscurity within the period. Reduce the obscurity bonus when votes are too sparse. |
+| Predicted Personal Rating | How would the viewer rate it? Start with regularized regression predicting personal rating minus IMDb rating, then add the predicted difference back to IMDb. Compare with directly estimating the probability of a personal rating of at least 7. Test more complex models only if enough history supports them. |
+| Semantic Match | Which stories share themes beyond genre labels? Compare local plot TF-IDF similarity with local sentence embeddings later. Missing plots are not negative evidence. |
+| Series Quality & Consistency | Is quality sustained across seasons? Combine series taste and overall quality with episode averages, season variation and ending quality only after obtaining episode data. Keep completion status and time commitment as separate filters. |
+| Hybrid Ensemble | Which titles rank well across independent strategies? Try weighted reciprocal rank fusion, summing `weight / (k + rank)` across lists rather than equating incompatible scores. |
+
+### Independent controls and evaluation
+
+- **Candidate pool:** keep award nominees for the first comparison. Later compare winners, all eligible enriched IMDb titles and titles without qualifying nominations. Setting award weight to zero does not expand the current pool. Keep the optional IMDb minimum independent of pool and strategy.
+- **Discovery:** optionally rerank for diversity using maximal marginal relevance, balancing relevance against similarity to already selected titles. Compare off, low, balanced and high diversity on the same ranked pool before paging. A separate discovery experiment could mix 12 close matches, 5 adjacent interests and 3 surprises per 20 results.
+- **Movie outcomes:** alongside the [evaluation protocol](#evaluation-different-versus-better), report Recall@20 for personal ratings of 7+ and retain 8+ as a stronger preference metric. Define Regret@10 as the fraction of judged top-ten recommendations rated 6 or below. Report judged counts and coverage; no judgments means unavailable, not zero regret. This is not an abandonment rate. Track mean absolute error only for models predicting ratings.
+- **Selection bias:** hold the IMDb minimum fixed across algorithms and count only eligible held-out titles for recall. Report how many were filtered out. History concentrated above the viewer's usual minimum cannot establish how much they would enjoy movies below it. Test filter-off, exactly-at-minimum and just-below-minimum cases independently of personal ratings.
 
 ## Recommended Scope
 

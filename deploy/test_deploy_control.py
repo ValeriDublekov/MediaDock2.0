@@ -33,6 +33,51 @@ def find_bash() -> str | None:
 
 
 class GateTimingTests(unittest.TestCase):
+    def test_gate_overlaps_checks_and_waits_for_both_before_build(self) -> None:
+        bash = find_bash()
+        if not bash:
+            self.skipTest("Bash is required to exercise the deployment gate")
+        source = Path(__file__).with_name("test.sh").read_text(encoding="utf-8")
+        function = source[source.index("run_gate_checks() {"):source.index("\nprintf 'Validating commit")]
+        script = "set -Eeuo pipefail\n" + function + """
+    expected_web_status="$1"
+    expected_dotnet_status="$2"
+run_web_checks() {
+    touch web-started
+    for attempt in {1..100}; do
+        if [[ -f dotnet-started ]]; then break; fi
+        sleep .02
+    done
+    [[ -f dotnet-started ]] || return 99
+    printf 'web finished\\n'
+    return "$expected_web_status"
+}
+run_dotnet_checks() {
+    touch dotnet-started
+    for attempt in {1..100}; do
+        if [[ -f web-started ]]; then break; fi
+        sleep .02
+    done
+    [[ -f web-started ]] || return 98
+    printf 'dotnet finished\\n'
+    return "$expected_dotnet_status"
+}
+run_gate_checks
+printf 'build started\\n'
+"""
+        root = Path(__file__).resolve().parent.parent
+        for web_status, dotnet_status in ((0, 0), (7, 0), (0, 8), (7, 8)):
+            with self.subTest(web=web_status, dotnet=dotnet_status), tempfile.TemporaryDirectory(
+                dir=root / ".test-tmp"
+            ) as temp_dir:
+                result = subprocess.run(
+                    [bash, "-c", script, "gate-join-test", str(web_status), str(dotnet_status)],
+                    cwd=temp_dir, capture_output=True, text=True, timeout=15, check=False,
+                )
+                self.assertEqual(result.returncode, web_status or dotnet_status, result.stderr)
+                self.assertCountEqual(result.stdout.splitlines()[:2], ["web finished", "dotnet finished"])
+                self.assertEqual(result.stdout.splitlines()[2:], ["build started"] if not result.returncode else [])
+
     def test_gate_records_timing_for_success_and_failure(self) -> None:
         bash = find_bash()
         if not bash:
