@@ -99,10 +99,10 @@ public sealed class AwardImportReview(MediaDockDbContext db)
         var ids = input.Categories.SelectMany(section => section.Nominations).Select(card => card.Work?.ImdbTitleId).OfType<string>().Distinct().ToArray();
         var titles = source == "oscar"
             ? await db.OscarMovies.Where(movie => movie.ImdbId != null && ids.Contains(movie.ImdbId) && movie.ImdbTitle!.MediaType == "movie")
-                .Select(movie => new TitleLink(movie.Id, movie.ImdbId!, movie.FilmTitle, movie.FilmYear, "movie", 0)).ToListAsync(token)
+                .Select(movie => new TitleLink(movie.Id, movie.ImdbId!, movie.FilmTitle, movie.FilmYear, "movie", 0, false)).ToListAsync(token)
             : await db.GoldenGlobeTitles.Where(title => title.ImdbId != null && ids.Contains(title.ImdbId) && title.Year == input.CeremonyYear &&
                 title.ImdbTitle!.MediaType == title.NomineeType).Select(title => new TitleLink(title.Id, title.ImdbId!, title.Title, title.Year,
-                    title.NomineeType, title.ImdbIdVersion)).ToListAsync(token);
+                    title.NomineeType, title.ImdbIdVersion, title.IsImdbIdManual)).ToListAsync(token);
         var targets = new HashSet<string>();
         foreach (var section in input.Categories)
         {
@@ -121,12 +121,15 @@ public sealed class AwardImportReview(MediaDockDbContext db)
                 section.RawCardCount == 0 || input.Diagnostics.Any(item => item.Severity == AwardDiagnosticSeverity.Error &&
                     (item.CategoryLabel == null || item.CategoryLabel == section.RawLabel))) review.Conflicts.Add("Incomplete evidence.");
             var current = facts.Where(row => category != null && row.CategoryId == category.Id).ToList();
-            Compare(section, current, review, request, choices, captures.Any(row => row.CapturedAt > input.CapturedAt));
+            var workContest = source == "golden_globes" && request.ConfirmIdentities && IsWorkContest(section);
+            Compare(section, current, review, request, choices, captures.Any(row => row.CapturedAt > input.CapturedAt), workContest);
             foreach (var (ordinal, card) in section.Nominations.Index())
             {
                 if (card.Work is not { } work) continue;
                 var links = titles.Where(title => title.ImdbId == work.ImdbTitleId && title.Label == work.Label &&
-                    title.Type == work.MediaType.ToString().ToLowerInvariant() && (source != "oscar" || title.Year == work.ReleaseYear)).ToArray();
+                    (title.Type == work.MediaType.ToString().ToLowerInvariant() ||
+                        source == "golden_globes" && request.ConfirmIdentities && title.Pinned && work.MediaType == AwardMediaType.Unknown) &&
+                    (source != "oscar" || title.Year == work.ReleaseYear)).ToArray();
                 var link = links.Length == 1 ? links[0] : null;
                 review.Changes[ordinal] = review.Changes[ordinal] with { ImdbId = work.ImdbTitleId ?? "unlinked", TitleId = link?.Id, LinkVersion = link?.Version };
             }
@@ -152,12 +155,26 @@ public sealed class AwardImportReview(MediaDockDbContext db)
         return result;
     }
 
-    private sealed record TitleLink(long Id, string ImdbId, string Label, int Year, string Type, int Version);
+    private sealed record TitleLink(long Id, string ImdbId, string Label, int Year, string Type, int Version, bool Pinned);
     private static AwardChange Missing(AwardNominationEntity row) => new(row.Detail ?? $"#{row.Id}", "database-only", row.Outcome, null, row.Id);
     private static string Identity(AwardCaptureNomination card) => JsonSerializer.Serialize(new { card.Work, card.Credits, card.Detail });
 
+    private static bool IsWorkContest(AwardCaptureCategory section)
+    {
+        if (section.RawLabel is not ("Best Motion Picture - Drama" or "Best Motion Picture - Musical or Comedy" or
+            "Best Motion Picture - Animated" or "Best Motion Picture - Non-English Language" or
+            "Cinematic and Box Office Achievement" or "Best Television Series - Drama" or
+            "Best Television Series - Musical or Comedy" or
+            "Best Television Limited Series, Anthology Series, or Motion Picture Made for Television" or "Podcast of the Year"))
+            return false;
+
+        var titles = new HashSet<string>();
+        return section.Nominations.All(card => card.Work?.ImdbTitleId is string id && titles.Add(id) &&
+            card.Credits.Count == 0 && string.IsNullOrWhiteSpace(card.Detail));
+    }
+
     private static void Compare(AwardCaptureCategory section, List<AwardNominationEntity> facts, AwardSectionReview review,
-        AwardReviewRequest request, LegacyChoice[] choices, bool older)
+        AwardReviewRequest request, LegacyChoice[] choices, bool older, bool workContest)
     {
         var seen = new HashSet<string>();
         foreach (var card in section.Nominations)
@@ -178,7 +195,7 @@ public sealed class AwardImportReview(MediaDockDbContext db)
             if (owner != null && (owner.ImdbId == null || owner.ImdbId != card.Work?.ImdbTitleId)) review.Conflicts.Add($"Check source link: {label}");
             if (!seen.Add(key) || card.SourceNominationId?.Length > 255 || card.SourceNominationId == null &&
                 (card.Work is { ImdbTitleId: null } || card.Credits.Any(credit => credit.ImdbPersonId == null) ||
-                card.Credits.Count == 0 && (card.Work == null || string.IsNullOrWhiteSpace(card.Detail))) ||
+                card.Credits.Count == 0 && (card.Work == null || !workContest && string.IsNullOrWhiteSpace(card.Detail))) ||
                 row?.IdentityKey != null && (!System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(row.IdentityTuple!),
                     System.Text.Json.Nodes.JsonNode.Parse(tuple)) || row.ExternalId != card.SourceNominationId) ||
                 card.SourceNominationId != null && facts.Any(item => item != row && item.ExternalId == card.SourceNominationId))

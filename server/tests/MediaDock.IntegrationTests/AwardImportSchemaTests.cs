@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using MediaDock.Application.AwardImports;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -109,6 +110,12 @@ public sealed class AwardImportSchemaTests
             AssertEventsEqual(expectedArchiveEvents, ReadCsv(archiveEvents));
         }
 
+        if (Environment.GetEnvironmentVariable("MEDIADOCK_GLOBE_2026_CAPTURE") is { Length: > 0 } capturePath)
+        {
+            await VerifyGlobePilotAsync(options, capturePath);
+            await AssertLegacyRowsEqualAsync(connection, tables, rows);
+        }
+
         await using var restored = await backup.CloneAsync();
         await using var restoredConnection = new NpgsqlConnection(restored.GetConnectionString());
         await restoredConnection.OpenAsync();
@@ -120,6 +127,58 @@ public sealed class AwardImportSchemaTests
             using var restoredEvents = await restoredConnection.BeginTextExportAsync(baselineQuery);
             AssertEventsEqual(expectedEvents, ReadCsv(restoredEvents));
         }
+    }
+
+    private static async Task VerifyGlobePilotAsync(DbContextOptions<MediaDockDbContext> options, string path)
+    {
+        var bytes = await File.ReadAllBytesAsync(path);
+        Assert.Equal("AF47AF6463B28CDDC000DCC7203FBA3C746948E72709CF67EA7C60765F07B5C4", Convert.ToHexString(SHA256.HashData(bytes)));
+        var input = AwardImportCaptureReader.ReadImdb(bytes);
+        await using var db = new MediaDockDbContext(options);
+        var mappings = await (from alias in db.AwardCategoryAliasRevisions
+            join category in db.AwardCategories on alias.CategoryId equals category.Id
+            where alias.Source == "golden_globes" && alias.Adapter == "legacy"
+            select new { alias.RawName, category.StableKey }).Distinct().ToDictionaryAsync(row => row.RawName, row => row.StableKey);
+        mappings["Podcast of the Year"] = "podcast_of_the_year";
+        mappings["Cecil B. DeMille Award"] = "cecil_b_demille_award";
+        mappings["Carol Burnett Award"] = "carol_burnett_award";
+        var selected = input.Categories.ToDictionary(section => section.RawLabel, section => mappings[section.RawLabel]);
+        var request = new AwardReviewRequest(System.Text.Encoding.UTF8.GetString(bytes), selected,
+            EditionEvidence: "Frozen Golden Globes 2026/1: exact category, title ID and outcome", LegacyMatches: new());
+        async Task<AwardReview> Run(string? approval = null)
+        {
+            await using var context = new MediaDockDbContext(options);
+            return await new AwardImportReview(context).RunAsync(request, "disposable-pilot", approval, default);
+        }
+        var initial = await Run();
+        Assert.Null(initial.Approval);
+        Assert.Equal(62, initial.Legacy.Length);
+        foreach (var owner in initial.Legacy)
+        {
+            var section = input.Categories.Single(item => selected[item.RawLabel] == owner.Category);
+            Assert.NotNull(owner.ImdbId);
+            var match = section.Nominations.Index().Single(item => item.Item.Work?.ImdbTitleId == owner.ImdbId);
+            Assert.Equal(owner.Winner, match.Item.Outcome == AwardOutcome.Won);
+            request.LegacyMatches!.Add($"{section.RawLabel}:{match.Index}", owner.Id);
+        }
+        request = request with { ConfirmIdentities = true };
+        var preview = await Run();
+        Assert.True(preview.Approval != null, string.Join("; ", preview.Issues.Concat(preview.Sections.SelectMany(section => section.Conflicts)).Take(3)));
+        Assert.Equal((110, 62, 0), (preview.Added, preview.Updated, preview.DatabaseOnly));
+        Assert.Empty(await db.AwardCaptures.ToListAsync());
+        await Run(preview.Approval);
+        var replay = await Run();
+        Assert.NotNull(replay.Approval);
+        Assert.Equal((0, 0, 172), (replay.Added, replay.Updated, replay.Unchanged));
+        await Run(replay.Approval);
+        Assert.Single(await db.AwardCaptures.ToListAsync());
+        Assert.Equal(30, await db.AwardSectionObservations.CountAsync());
+        Assert.Equal(172, await db.AwardCardObservations.Where(card => card.NominationId != null).Select(card => card.NominationId).Distinct().CountAsync());
+        Assert.Equal(2662, await db.AwardNominations.CountAsync());
+        Assert.Equal(63, await db.AwardNominationWorks.CountAsync(work => work.GoldenGlobeTitleId != null &&
+            db.AwardNominations.Any(fact => fact.Id == work.NominationId && fact.Outcome != null)));
+        Assert.Equal(45, await db.AwardNominationWorks.CountAsync(work => work.GoldenGlobeTitleId == null && work.OscarMovieId == null));
+        Assert.Equal(17, await db.AwardCategoryParticipation.CountAsync(row => row.Enabled));
     }
 
     private static async Task AssertLegacyRowsEqualAsync(NpgsqlConnection connection, string[] tables,

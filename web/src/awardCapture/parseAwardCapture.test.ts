@@ -43,6 +43,15 @@ describe('parseAwardCapture', () => {
     })
   })
 
+  it('preserves song details alongside credits for repeated works', () => {
+    const song = (detail: string) => card(`${work}<span><div><div class="single-column">${firstCredit}</div></div><div>${detail}</div></span>`)
+    const capture = parseAwardCapture(fixture(song('For "The Girl in the Bubble"') + song('For "No Place Like Home"')), options)
+    expect(capture.categories[0].nominations.map(nomination => nomination.detail)).toEqual([
+      'For "The Girl in the Bubble"', 'For "No Place Like Home"',
+    ])
+    expect(capture.completeness).toBe('complete')
+  })
+
   it('preserves an announced winner during pending results without inferring losses', () => {
     const capture = parseAwardCapture(fixture(card(winner + firstCredit) + card(secondCredit)), options)
     expect(capture.completeness).toBe('complete')

@@ -48,6 +48,26 @@ public sealed class AwardImportReviewTests
             return await new AwardImportReview(context).RunAsync(input, "admin", approval, default);
         }
         var request = new AwardReviewRequest(json, new() { ["Film"] = category, ["Honor"] = "honor" }, ConfirmIdentities: true);
+        var sparse = json.Replace("\"film-entry\"", "null");
+        var workOnly = request with { Capture = sparse.Replace("\"Film\"", "\"Best Motion Picture - Non-English Language\""),
+            Mappings = new() { ["Best Motion Picture - Non-English Language"] = category, ["Honor"] = "honor" } };
+        var initial = await Run(workOnly);
+        var unknown = workOnly with { Capture = workOnly.Capture.Replace("\"movie\"", "\"unknown\"") };
+        Assert.Equal(source == "goldenGlobes", (await Run(unknown)).Sections[0].Changes[0].TitleId.HasValue);
+        Assert.Null((await Run(unknown with { ConfirmIdentities = false })).Sections[0].Changes[0].TitleId);
+        Assert.Null((await Run(unknown with { Capture = unknown.Capture.Replace("Sample", "Other") })).Sections[0].Changes[0].TitleId);
+        Assert.Null((await Run(workOnly with { Capture = workOnly.Capture.Replace("\"movie\"", "\"series\"") })).Sections[0].Changes[0].TitleId);
+        Assert.Equal(source == "oscars", initial.Sections[0].Conflicts.Any(reason => reason.StartsWith("Unresolved identity")));
+        Assert.Contains((await Run(request with { Capture = sparse })).Sections[0].Conflicts, reason => reason.StartsWith("Unresolved identity"));
+        Assert.Contains((await Run(workOnly with { ConfirmIdentities = false })).Sections[0].Conflicts, reason => reason.StartsWith("Unresolved identity"));
+        var repeated = System.Text.Json.Nodes.JsonNode.Parse(workOnly.Capture)!;
+        var film = repeated["categories"]![0]!;
+        film["rawCardCount"] = 2;
+        var duplicate = film["nominations"]![0]!.DeepClone();
+        duplicate["work"]!["label"] = "Alternative title";
+        film["nominations"]!.AsArray().Add(duplicate);
+        Assert.Contains((await Run(workOnly with { Capture = repeated.ToJsonString() })).Sections[0].Conflicts,
+            reason => reason.StartsWith("Unresolved identity"));
         var blocked = await Run(request);
         Assert.Null(blocked.Approval);
         var owner = Assert.Single(blocked.Legacy);
@@ -107,6 +127,8 @@ public sealed class AwardImportReviewTests
              "credits":[],"detail":null}]}],"diagnostics":[]}
             """;
         var request = new AwardReviewRequest(json, new() { ["Film"] = "film" }, ConfirmIdentities: true);
+        using var unpinned = await client.PostAsJsonAsync(path + "preview", request with { Capture = json.Replace("\"movie\"", "\"unknown\"") });
+        Assert.Null((await unpinned.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<AwardReview>())!.Sections[0].Changes[0].TitleId);
         async Task Submit(int additions)
         {
             using var preview = await client.PostAsJsonAsync(path + "preview", request);

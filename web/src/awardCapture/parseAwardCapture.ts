@@ -113,6 +113,9 @@ export function parseAwardCapture(document: Document, options: CaptureOptions) {
 
       const details = [...card.querySelectorAll('.ipc-metadata-list-item__list-content-item')]
         .filter(item => !item.closest('a') && !item.querySelector('a')).map(item => text(item)).filter(Boolean)
+      details.push(...[...card.querySelectorAll('span > div')]
+        .filter(item => item.childElementCount === 0 && item.parentElement?.querySelector('a[href^="/name/"]') && /^For\s/.test(text(item)))
+        .map(item => text(item)))
       const detail = [...new Set(details)].join('; ') || null
       if (works.size > 1 || [...works.values(), ...people.values()].some(label => !label)) {
         report('error', 'ambiguous-card', rawLabel, `Card ${index + 1} contains multiple works or an unlabeled reference.`)
@@ -157,7 +160,7 @@ export function parseAwardCapture(document: Document, options: CaptureOptions) {
   return {
     schemaVersion: 1, source, eventId, editionId: `${year}/${edition}`, ceremonyYear,
     ceremonyNumber: source === 'oscars' ? options.ceremonyNumber! : null,
-    sourceUrl: `${url.origin}${url.pathname}`, capturedAt: options.capturedAt, parserVersion: '1.0.1',
+    sourceUrl: `${url.origin}${url.pathname}`, capturedAt: options.capturedAt, parserVersion: '1.0.2',
     completeness, categories, diagnostics,
   }
 }
