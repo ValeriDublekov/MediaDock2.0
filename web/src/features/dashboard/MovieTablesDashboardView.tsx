@@ -3,6 +3,7 @@ import { getMovieTablesDashboard } from '../../api/client'
 import type { MovieTablesDashboard } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/Feedback'
 import { formatWords } from '../../shared/format'
+import { AwardImportPanel } from './AwardImportPanel'
 
 function statusPillClass(status: string): string {
   switch (status.toLowerCase()) {
@@ -137,6 +138,7 @@ export function MovieTablesDashboardView() {
 
       {error && <p className="auth-message" role="alert">{error}</p>}
 
+      <AwardImportPanel />
       <section aria-labelledby="tables-overview-heading" className="management-section">
         <h2 id="tables-overview-heading">System movie tables overview</h2>
         <p className="section-caption">

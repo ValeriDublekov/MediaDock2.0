@@ -115,6 +115,7 @@ app.MapHealthEndpoints();
 app.MapAuthenticationEndpoints();
 app.MapUserAdministrationEndpoints();
 app.MapMovieTablesDashboardEndpoints();
+app.MapAwardImportEndpoints();
 app.MapCatalogEndpoints();
 app.MapEpgEndpoints();
 app.MapImdbTitlesEndpoints();

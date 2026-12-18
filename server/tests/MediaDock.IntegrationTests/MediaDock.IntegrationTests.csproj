@@ -19,6 +19,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <None Include="../../../docs/ai/templates/award_import_inventory.sql" Link="award_import_inventory.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../docs/ai/templates/golden_globes_import.sql" Link="golden_globes_import.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

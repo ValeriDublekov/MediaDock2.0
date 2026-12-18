@@ -117,11 +117,14 @@ internal sealed class OscarApiService(MediaDockDbContext dbContext) : IOscarApiS
         var result = query.Result;
         if (categoryFilterActive || result is not null)
         {
+            var archive = LinkedOscars();
             films = films.Where(film => film.Nominations.Any(nomination =>
                 (categories == null || (categories.Length > 0 && categories.Contains(nomination.CanonicalCategory.ToUpper())))
                 && (result == null
                     || (result == "winner" && nomination.IsWinner)
-                    || (result == "nominee" && !nomination.IsWinner))));
+                    || (result == "nominee" && !nomination.IsWinner))) || archive.Any(row => row.TitleId == film.Id &&
+                    (categories == null || categories.Contains(row.Key.ToUpper())) &&
+                    (result == null || result == "winner" && row.Winner || result == "nominee" && !row.Winner)));
         }
 
         if (!string.IsNullOrWhiteSpace(query.EnrichmentStatus))
@@ -140,6 +143,7 @@ internal sealed class OscarApiService(MediaDockDbContext dbContext) : IOscarApiS
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
+        await IncludeArchiveAsync(items, cancellationToken);
         return CreatePage(items.Select(ToResponse).ToArray(), page, pageSize, totalCount, yearBounds, imdbRatingBounds);
     }
 
@@ -147,6 +151,7 @@ internal sealed class OscarApiService(MediaDockDbContext dbContext) : IOscarApiS
         await dbContext.OscarNominations
             .AsNoTracking()
             .Select(nomination => nomination.CanonicalCategory)
+            .Union(LinkedOscars().Select(row => row.Key))
             .Distinct()
             .OrderBy(category => category)
             .ToArrayAsync(cancellationToken);
@@ -159,9 +164,9 @@ internal sealed class OscarApiService(MediaDockDbContext dbContext) : IOscarApiS
             .Include(candidate => candidate.Nominations)
             .FirstOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
 
-        return film is null
-            ? throw new ApiNotFoundException("Oscar film not found.")
-            : ToResponse(film);
+        if (film == null) throw new ApiNotFoundException("Oscar film not found.");
+        await IncludeArchiveAsync([film], cancellationToken);
+        return ToResponse(film);
     }
 
     public async Task<IReadOnlyList<OscarFilmResponse>> GetByTitleAsync(long titleId, CancellationToken cancellationToken)
@@ -181,7 +186,29 @@ internal sealed class OscarApiService(MediaDockDbContext dbContext) : IOscarApiS
             .Include(film => film.Nominations)
             .OrderBy(film => film.Id)
             .ToListAsync(cancellationToken);
+        await IncludeArchiveAsync(films, cancellationToken);
         return films.Select(ToResponse).ToArray();
+    }
+
+    private IQueryable<MediaDock.Api.Awards.ArchivedAwardQuery> LinkedOscars() =>
+        MediaDock.Api.Awards.ArchivedAwardQuery.Linked(dbContext).Where(row => row.Source == "oscar");
+
+    private async Task IncludeArchiveAsync(IReadOnlyList<OscarMovie> films, CancellationToken token)
+    {
+        var ids = films.Select(film => film.Id).ToArray();
+        var rows = await LinkedOscars().Where(row => ids.Contains(row.TitleId)).ToListAsync(token);
+        if (rows.Count == 0) return;
+        var factIds = rows.Select(row => row.Id).ToArray();
+        var credits = (await dbContext.AwardCredits.AsNoTracking().Where(row => factIds.Contains(row.NominationId))
+            .OrderBy(row => row.Ordinal).ToListAsync(token)).ToLookup(row => row.NominationId);
+        foreach (var row in rows)
+        {
+            var film = films.Single(item => item.Id == row.TitleId);
+            film.Nominations.Add(new() { Id = -row.Id, Ceremony = row.Edition, CanonicalCategory = row.Key,
+                Category = row.Category, Name = row.Title, Detail = row.Detail ?? "", IsWinner = row.Winner,
+                Nominees = string.Join(", ", credits[row.Id].Select(credit => credit.Name)),
+                NomineeIds = string.Join(", ", credits[row.Id].Select(credit => credit.SourceId)) });
+        }
     }
 
     private static OscarFilmResponse ToResponse(OscarMovie film)

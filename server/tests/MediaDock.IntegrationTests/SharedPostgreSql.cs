@@ -114,6 +114,15 @@ internal sealed class SharedPostgreSql : IAsyncDisposable
     {
         internal string GetConnectionString() => connectionString;
 
+        internal async Task<TestDatabase> CloneAsync()
+        {
+            var cloneName = $"award_clone_{Guid.NewGuid():N}";
+            var identifiers = new NpgsqlCommandBuilder();
+            await server.ExecuteAsync($"CREATE DATABASE {identifiers.QuoteIdentifier(cloneName)} TEMPLATE {identifiers.QuoteIdentifier(databaseName)}");
+            var cloneConnectionString = new NpgsqlConnectionStringBuilder(connectionString) { Database = cloneName }.ConnectionString;
+            return new TestDatabase(server, cloneName, cloneConnectionString);
+        }
+
         public async ValueTask DisposeAsync() => await server.DropDatabaseAsync(databaseName);
     }
 }

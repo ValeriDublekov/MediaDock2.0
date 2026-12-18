@@ -43,6 +43,14 @@ describe('parseAwardCapture', () => {
     })
   })
 
+  it('preserves an announced winner during pending results without inferring losses', () => {
+    const capture = parseAwardCapture(fixture(card(winner + firstCredit) + card(secondCredit)), options)
+    expect(capture.completeness).toBe('complete')
+    expect(capture.categories[0].resultStatus).toBe('unknown')
+    expect(capture.categories[0].nominations.map(item => item.outcome)).toEqual(['won', 'unknown'])
+    expect(capture.diagnostics).toMatchObject([{ code: 'mixed-results', severity: 'info' }])
+  })
+
   it('reads ties and derives losses only within a confirmed final category', () => {
     const capture = parseAwardCapture(fixture(card(firstCredit) + card(winner + work) + card(winner + secondCredit)), {
       ...options, url: 'https://www.imdb.com/event/ev0000003/2027/1/', ceremonyNumber: 99, resultEvidence: 'final',

@@ -138,8 +138,8 @@ internal sealed class MovieRecommendationsApiService(
             .Select(rating => new UserRating(rating.ImdbId, rating.Rating))
             .ToListAsync(cancellationToken);
         var ratingsByImdbId = ratingRows.ToDictionary(rating => rating.ImdbId);
-        var ratedOscarMovies = await dbContext.OscarNominations
-            .AsNoTracking()
+        var archived = MediaDock.Api.Awards.ArchivedAwardQuery.Linked(dbContext, mediaType);
+        var ratedOscarMovies = await ParticipatingOscars()
             .Where(nomination => mediaType == RecommendationMediaTypes.Movie
                 && nomination.OscarMovie != null
                 && nomination.OscarMovie.ImdbId != null
@@ -152,8 +152,9 @@ internal sealed class MovieRecommendationsApiService(
                 "oscar",
                 nomination.CanonicalCategory))
             .ToListAsync(cancellationToken);
-        var ratedGoldenGlobeMovies = await dbContext.GoldenGlobeNominations
-            .AsNoTracking()
+        ratedOscarMovies.AddRange(await archived.Where(row => dbContext.PersonalRatings.Any(rating =>
+            rating.UserId == userId && rating.ImdbId == row.ImdbId)).Select(row => new RatedWinnerReference(row.ImdbId, row.Source, row.Key)).ToListAsync(cancellationToken));
+        var ratedGoldenGlobeMovies = await ParticipatingGlobes()
             .Where(nomination => nomination.GoldenGlobeTitle != null
                 && nomination.GoldenGlobeTitle.NomineeType == mediaType
                 && nomination.GoldenGlobeTitle.ImdbId != null
@@ -225,8 +226,7 @@ internal sealed class MovieRecommendationsApiService(
 
         var candidateIds = candidates.Select(candidate => candidate.ImdbId).ToArray();
         phaseTimer.Restart();
-        var oscarEvents = await dbContext.OscarNominations
-            .AsNoTracking()
+        var oscarEvents = await ParticipatingOscars()
             .Where(nomination => mediaType == RecommendationMediaTypes.Movie
                 && nomination.OscarMovie != null
                 && nomination.OscarMovie.ImdbId != null
@@ -239,8 +239,9 @@ internal sealed class MovieRecommendationsApiService(
                 nomination.Ceremony,
                 nomination.IsWinner))
             .ToListAsync(cancellationToken);
-        var goldenGlobeEvents = await dbContext.GoldenGlobeNominations
-            .AsNoTracking()
+        oscarEvents.AddRange(await archived.Where(row => candidateIds.Contains(row.ImdbId))
+            .Select(row => new AwardEventReference(row.ImdbId, row.Source, row.Key, row.Category, row.Edition, row.Winner)).ToListAsync(cancellationToken));
+        var goldenGlobeEvents = await ParticipatingGlobes()
             .Where(nomination => nomination.GoldenGlobeTitle != null
                 && nomination.GoldenGlobeTitle.NomineeType == mediaType
                 && nomination.GoldenGlobeTitle.ImdbId != null
@@ -287,14 +288,14 @@ internal sealed class MovieRecommendationsApiService(
             goldenGlobeEventCount: goldenGlobeEvents.Count);
 
         phaseTimer.Restart();
-        var awardWeights = await dbContext.RecommendationAwardWeights
-            .AsNoTracking()
-            .Select(weight => new MovieRecommendationAwardWeight(
-                weight.AwardSource,
-                weight.CategoryKey,
-                weight.WinPoints,
-                weight.NominationPoints,
-                weight.IsOverride))
+        var awardWeights = await (await dbContext.AwardCategories.AnyAsync(cancellationToken)
+            ? from binding in dbContext.AwardCategoryWeightBindings
+              join category in dbContext.AwardCategories on binding.CategoryId equals category.Id
+              join weight in dbContext.RecommendationAwardWeights on binding.WeightId equals weight.Id
+              select new MovieRecommendationAwardWeight(category.Source, category.StableKey, weight.WinPoints,
+                  weight.NominationPoints, weight.IsOverride)
+            : dbContext.RecommendationAwardWeights.Select(weight => new MovieRecommendationAwardWeight(weight.AwardSource,
+                weight.CategoryKey, weight.WinPoints, weight.NominationPoints, weight.IsOverride)))
             .ToListAsync(cancellationToken);
         LogStage(traceId, mediaType, "award-weight-query", phaseTimer, awardWeightCount: awardWeights.Count);
 
@@ -482,11 +483,29 @@ internal sealed class MovieRecommendationsApiService(
             .ToListAsync(cancellationToken);
     }
 
+    private IQueryable<AwardNominationEntity> ParticipatingRegistry() =>
+        from nomination in dbContext.AwardNominations.AsNoTracking()
+        join participation in dbContext.AwardCategoryParticipation on nomination.CategoryId equals participation.CategoryId
+        where participation.Enabled
+        select nomination;
+
+    private IQueryable<OscarNomination> ParticipatingOscars() => dbContext.OscarNominations.AsNoTracking()
+        .Where(nomination => !dbContext.AwardCategories.Any()
+            || ParticipatingRegistry().Any(anchor => anchor.OscarNominationId == nomination.Id));
+
+    private IQueryable<GoldenGlobeNomination> ParticipatingGlobes() => dbContext.GoldenGlobeNominations.AsNoTracking()
+        .Where(nomination => !dbContext.AwardCategories.Any()
+            || ParticipatingRegistry().Any(anchor => anchor.GoldenGlobeNominationId == nomination.Id));
+
     private IQueryable<ImdbTitle> GetEligibleCandidatesQuery(
         long userId,
         string mediaType,
-        bool excludeWatched = true) =>
-        dbContext.ImdbTitles
+        bool excludeWatched = true)
+    {
+        var oscars = ParticipatingOscars();
+        var globes = ParticipatingGlobes();
+        var archived = MediaDock.Api.Awards.ArchivedAwardQuery.Linked(dbContext, mediaType);
+        return dbContext.ImdbTitles
             .AsNoTracking()
             .Where(title => title.MetadataStatus == ImdbTitleEnrichmentStatusValues.Enriched
                 && title.MediaType == mediaType
@@ -500,14 +519,16 @@ internal sealed class MovieRecommendationsApiService(
                 && !dbContext.ImdbFavoriteMovies.Any(favorite =>
                     favorite.UserId == userId && favorite.ImdbId == title.ImdbId)
                 && ((mediaType == RecommendationMediaTypes.Movie
-                        && dbContext.OscarNominations.Any(nomination =>
+                        && oscars.Any(nomination =>
                             nomination.OscarMovie != null && nomination.OscarMovie.ImdbId == title.ImdbId))
-                    || dbContext.GoldenGlobeNominations.Any(nomination =>
+                    || archived.Any(row => row.ImdbId == title.ImdbId)
+                    || globes.Any(nomination =>
                         nomination.GoldenGlobeTitle != null
                         && nomination.GoldenGlobeTitle.NomineeType == mediaType
                         && nomination.GoldenGlobeTitle.ImdbId == title.ImdbId
                         && nomination.GoldenGlobeTitle.ImdbTitle != null
                         && nomination.GoldenGlobeTitle.ImdbTitle.MediaType == mediaType)));
+    }
 
     private static PageResponse<RecommendationResponse> CreatePage(
         IReadOnlyList<RecommendationResponse> items,

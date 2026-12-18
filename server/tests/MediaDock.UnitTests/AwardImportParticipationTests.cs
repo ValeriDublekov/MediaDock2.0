@@ -82,4 +82,43 @@ public class AwardImportParticipationTests
         Assert.False(projection.Qualifies("title", false, false, true));
         Assert.Equal(0, policy.Settings(Defaults).Single(rate => rate.CategoryKey == category.Key).WinPoints);
     }
+
+    [Fact]
+    public void MigrationPreflightKeepsFallbackAwardsSeparateAndWritingBindingsInherited()
+    {
+        var first = new LegacyGlobeAward(1, "Best Director - Motion Picture", "award_other");
+        var second = new LegacyGlobeAward(2, "Best Original Song - Motion Picture", "award_other");
+        var writing = new OscarLegacyRow(3, "stored", 4, false, 98, "Writing", "WRITING (Adapted Screenplay)",
+            "WRITING (Adapted Screenplay)", "Author", "Author", "nm1", "", "imdb:tt1", "Film", 2025, "tt1");
+        MovieRecommendationAwardWeight[] weights = [new("oscar", "WRITING (ADAPTED SCREENPLAY)", 3, 1, false)];
+        var plan = AwardMigrationPreflight.Prepare([first, second], [], [writing], weights);
+        Assert.Equal(34, plan.Categories.Count);
+        Assert.NotEqual(plan.GlobeAwards[0].Category, plan.GlobeAwards[1].Category);
+        Assert.All(plan.GlobeAwards, binding => Assert.False(plan.Categories.Single(seed => seed.Category == binding.Category).Participates));
+        var writingSeed = plan.Categories.Single(seed => seed.Category.Key == writing.CanonicalCategory);
+        Assert.True(writingSeed.Participates);
+        Assert.Equal("WRITING (ADAPTED SCREENPLAY)", writingSeed.WeightKey);
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([first, second], [], [writing], []));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([first, second], [], [writing],
+            [weights[0] with { IsOverride = true }]));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([first, second], [], [writing],
+            [weights[0] with { WinPoints = 4 }]));
+    }
+
+    [Fact]
+    public void MigrationPreflightBlocksUnknownFallbackFactsAndConflictingAliases()
+    {
+        var award = new LegacyGlobeAward(1, "Best Director - Motion Picture", "award_other");
+        var nomination = new GlobeLegacyRow(2, "stored", 3, false, 1, award.RawName, award.CategoryKey, "Film", 2026, "movie");
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award], [], [nomination], []));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award with { RawName = "Unknown" }], [], [], []));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award], [], [],
+            [new("golden_globes", "award_other", 9, 9)]));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award],
+            [new(new("golden_globes", "different"), "legacy", award.RawName, "original")], [], []));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award],
+            [new(new("golden_globes", "director_motion_picture"), "legacy", award.RawName, "original", From: 2020)], [], []));
+        Assert.Throws<InvalidOperationException>(() => AwardMigrationPreflight.Prepare([award],
+            [new(new("golden_globes", "different"), "legacy", "BEST DIRECTOR: MOTION PICTURE", "original")], [], []));
+    }
 }

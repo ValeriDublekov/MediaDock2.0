@@ -53,7 +53,10 @@ public sealed record GlobeLegacyRow(long Id, string ImportKey, long? TitleId, bo
     {
         yield return ImportKey;
         if (TitleId == null || string.IsNullOrWhiteSpace(Title)) yield break;
-        yield return Key(Year.ToString(CultureInfo.InvariantCulture), "True", Award, Title);
-        yield return Key(Year.ToString(CultureInfo.InvariantCulture), "False", Award, Title);
+        yield return ImportKeyFor(Year, true, Award, Title);
+        yield return ImportKeyFor(Year, false, Award, Title);
     }
+
+    public static string ImportKeyFor(int year, bool winner, string award, string title) =>
+        Key(year.ToString(CultureInfo.InvariantCulture), winner ? "True" : "False", award, title);
 }

@@ -10,6 +10,18 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
+DO $$
+BEGIN
+    IF to_regclass('award_categories') IS NOT NULL THEN
+        LOCK TABLE award_categories IN SHARE MODE;
+        IF EXISTS (SELECT FROM award_categories) THEN
+            RAISE EXCEPTION 'Legacy Golden Globes SQL import is disabled after the award archive transfer.';
+        END IF;
+    END IF;
+END $$;
+
+LOCK TABLE golden_globe_awards, golden_globe_titles, golden_globe_nominations IN SHARE ROW EXCLUSIVE MODE;
+
 CREATE TEMP TABLE gg_import_totals (
     ceremony_year integer NOT NULL CHECK (ceremony_year BETWEEN 1800 AND 2200),
     expected_category_count integer NOT NULL CHECK (expected_category_count > 0),
@@ -86,6 +98,20 @@ BEGIN
         WHERE year <> totals.ceremony_year
     ) THEN
         RAISE EXCEPTION 'A source row has a different ceremony year.';
+    END IF;
+
+    IF EXISTS (
+        SELECT FROM gg_import_source_rows source JOIN gg_import_categories category USING (page_category)
+        GROUP BY category.award_name, source.year, source.title HAVING count(*) > 1
+    ) OR EXISTS (
+        SELECT FROM gg_import_source_rows source JOIN gg_import_categories category USING (page_category)
+        JOIN golden_globe_awards award ON award.name = category.award_name
+        JOIN golden_globe_nominations nomination ON nomination.award_id = award.id
+        JOIN golden_globe_titles title ON title.id = nomination.golden_globe_title_id
+            AND title.year = source.year AND title.title = source.title
+        WHERE nomination.winner <> source.winner OR nomination.import_key <> source.import_key
+    ) THEN
+        RAISE EXCEPTION 'Legacy Golden Globes nomination conflict requires review.';
     END IF;
 
     IF EXISTS (

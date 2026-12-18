@@ -67,6 +67,23 @@ public static partial class AwardImportCaptureReader
         return capture;
     }
 
+    public static AwardImportCapture ReadImdb(ReadOnlySpan<byte> utf8Json)
+    {
+        var capture = Read(utf8Json);
+        var expected = capture.Source == AwardSource.Oscars ? "ev0000003" : "ev0000292";
+        var url = new Uri(capture.SourceUrl);
+        var parts = capture.EditionId.Split('/');
+        Require(capture.EventId == expected && parts.Length == 2 &&
+            parts[0] == capture.CeremonyYear.ToString(System.Globalization.CultureInfo.InvariantCulture) &&
+            int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var edition) &&
+            edition > 0 && parts[1][0] != '0' && url.Host is "www.imdb.com" or "imdb.com" && url.IsDefaultPort &&
+            url.Query.Length == 0 && url.Fragment.Length == 0 &&
+            url.AbsolutePath.TrimEnd('/') == $"/event/{expected}/{capture.EditionId}", "IMDb event and edition must match the capture.");
+        Require(capture.Categories.Select(category => category.RawLabel).Distinct().Count() == capture.Categories.Count,
+            "Duplicate category label.");
+        return capture;
+    }
+
     private static void ValidateCategory(AwardCaptureCategory category)
     {
         var complete = category.Completeness == AwardCaptureCompleteness.Complete;

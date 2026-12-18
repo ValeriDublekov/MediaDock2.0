@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace MediaDock.Application.AwardImports;
 
-public sealed record AwardEdition(string Source, string EventId, string EditionId, int CeremonyYear, int? CeremonyNumber);
+public sealed record AwardEdition(string Source, string EventId, string EditionId, int? CeremonyYear, int? CeremonyNumber);
 public sealed record AwardContest(AwardEdition Edition, AwardCategory Category);
 public sealed record AwardWork(string Label, long? VerifiedSourceTitleId, int? FilmYear, string? Episode = null);
 public sealed record AwardNominee(string Kind, string Name, string? SourceId, string Role);

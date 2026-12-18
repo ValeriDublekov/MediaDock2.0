@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/Feedback'
 import { formatDate, formatWords } from '../../shared/format'
 
 interface RecommendationAwardWeightDraft {
+  participates?: boolean | null
   awardSource: RecommendationAwardWeight['awardSource']
   categoryKey: string
   winPoints: string
@@ -47,6 +48,7 @@ function settingsToDraft(settings: RecommendationSettings): RecommendationSettin
     ggWinPoints: String(settings.ggWinPoints),
     ggNomPoints: String(settings.ggNomPoints),
     awardWeights: settings.awardWeights.map((weight) => ({
+      participates: weight.participates,
       awardSource: weight.awardSource,
       categoryKey: weight.categoryKey,
       winPoints: String(weight.winPoints),
@@ -176,6 +178,7 @@ export function RecommendationSettingsView() {
     const ggWinPoints = Number(draft.ggWinPoints)
     const ggNomPoints = Number(draft.ggNomPoints)
     const awardWeights = draft.awardWeights.map((weight) => ({
+      participates: weight.participates,
       awardSource: weight.awardSource,
       categoryKey: weight.categoryKey,
       winPoints: Number(weight.winPoints),
@@ -342,13 +345,20 @@ export function RecommendationSettingsView() {
         {draft.awardWeights.length === 0 ? <EmptyState title="No award weights configured" message="The server has not returned any source-qualified award categories." /> : (
           <div className="table-wrap">
             <table className="data-table recommendation-settings-table">
-              <thead><tr><th scope="col">SOURCE</th><th scope="col">CATEGORY</th><th scope="col">OVERRIDE</th><th scope="col">WIN POINTS</th><th scope="col">NOMINATION POINTS</th></tr></thead>
+              <thead><tr><th scope="col">SOURCE</th><th scope="col">CATEGORY</th><th scope="col">RECOMMENDATIONS</th><th scope="col">OVERRIDE</th><th scope="col">WIN POINTS</th><th scope="col">NOMINATION POINTS</th></tr></thead>
               <tbody>{draft.awardWeights.map((weight, index) => {
                 const source = awardSourceLabel(weight.awardSource)
                 const category = formatWords(weight.categoryKey)
                 return <tr key={`${weight.awardSource}/${weight.categoryKey}`}>
                   <td>{source}</td>
                   <td>{category}</td>
+                  <td>{weight.participates == null ? 'Legacy' : <input type="checkbox"
+                    aria-label={`${source} ${category} include in recommendations`} disabled={controlsDisabled}
+                    checked={weight.participates} onChange={(event) => {
+                      const participates = event.currentTarget.checked
+                      setDraft({ ...draft, awardWeights: draft.awardWeights.map((row, position) => position === index ? { ...row, participates } : row) })
+                      setSettingsSaved(false)
+                    }} />}</td>
                   <td><input
                     aria-label={`${source} ${category} use category override`}
                     checked={weight.isOverride}

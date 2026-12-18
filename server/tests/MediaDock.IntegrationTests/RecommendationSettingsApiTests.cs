@@ -13,6 +13,43 @@ namespace MediaDock.IntegrationTests;
 public sealed class RecommendationSettingsApiTests
 {
     [Fact]
+    public async Task TransferredSettingsExposeParticipationAndEditTheBoundLegacyWeight()
+    {
+        await using var host = await CatalogApiTestHost.CreateAsync("award_settings_binding");
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(host.ConnectionString).Options;
+        await AwardLegacyTransfer.PopulateEmptyArchiveAsync(options, new("test", "reviewed fixture"), DateTimeOffset.UtcNow);
+        const string settingsPath = "/api/settings/recommendations";
+        const string writingKey = "WRITING (Adapted Screenplay)";
+        const string directorKey = "director_motion_picture";
+        var initial = await host.Client.GetFromJsonAsync<RecommendationSettingsResponse>(settingsPath);
+        Assert.NotNull(initial);
+        Assert.Contains(initial.AwardWeights, weight => weight.CategoryKey == writingKey
+            && weight.Participates == true && !weight.IsOverride && weight.WinPoints == 3 && weight.NominationPoints == 1);
+        Assert.DoesNotContain(initial.AwardWeights, weight => weight.CategoryKey == "WRITING (ADAPTED SCREENPLAY)");
+        Assert.Contains(initial.AwardWeights, weight => weight.CategoryKey == directorKey && weight.Participates == false);
+
+        using var update = await host.Client.PutAsJsonAsync(settingsPath, new UpdateRecommendationSettingsRequest
+        {
+            AwardWeights =
+            [
+                new() { AwardSource = "oscar", CategoryKey = writingKey, WinPoints = 7, NominationPoints = 2, IsOverride = true },
+                new() { AwardSource = "golden_globes", CategoryKey = directorKey, Participates = true }
+            ]
+        });
+        update.EnsureSuccessStatusCode();
+        var updated = await update.Content.ReadFromJsonAsync<RecommendationSettingsResponse>();
+        Assert.NotNull(updated);
+        Assert.Contains(updated.AwardWeights, weight => weight.CategoryKey == directorKey
+            && weight.Participates == true && !weight.IsOverride && weight.WinPoints == 2);
+        var stored = await host.Db.RecommendationAwardWeights.AsNoTracking()
+            .SingleAsync(weight => weight.CategoryKey == "WRITING (ADAPTED SCREENPLAY)");
+        Assert.Equal(7, stored.WinPoints);
+        Assert.True(stored.IsOverride);
+        Assert.False(await host.Db.RecommendationAwardWeights.AnyAsync(weight => weight.CategoryKey == writingKey
+            || weight.CategoryKey == directorKey));
+    }
+
+    [Fact]
     public async Task RecommendationSettingsCanBeUpdatedAndVoteWeightsRecalculated()
     {
         await using var host = await CatalogApiTestHost.CreateAsync("mediadock_recommendation_settings_api_test");

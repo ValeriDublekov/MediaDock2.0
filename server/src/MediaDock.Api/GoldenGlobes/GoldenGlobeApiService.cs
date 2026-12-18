@@ -63,6 +63,15 @@ internal sealed class GoldenGlobeApiService(MediaDockDbContext dbContext, TimePr
             .ThenBy(x => x.GoldenGlobeTitle!.Title)
             .ThenBy(x => x.Id)
             .ToListAsync(cancellationToken);
+        var archive = from fact in LinkedGlobes() join title in GetVisibleGroups(userId) on fact.TitleId equals title.Id
+                      select new { fact, title };
+        if (!string.IsNullOrWhiteSpace(query.Search)) archive = archive.Where(item => EF.Functions.ILike(item.title.Title, $"%{query.Search.Trim()}%"));
+        if (!string.IsNullOrWhiteSpace(query.Award)) archive = archive.Where(item => EF.Functions.ILike(item.fact.Category, $"%{query.Award.Trim()}%"));
+        if (query.YearFrom is int minimum) archive = archive.Where(item => item.title.Year >= minimum);
+        if (query.YearTo is int maximum) archive = archive.Where(item => item.title.Year <= maximum);
+        var linked = await archive.ToListAsync(cancellationToken);
+        rows.AddRange(linked.Select(item => new GoldenGlobeNomination { Id = -item.fact.Id, GoldenGlobeTitle = item.title,
+            GoldenGlobeTitleId = item.title.Id, Winner = item.fact.Winner, Award = new() { Name = item.fact.Category, CategoryKey = item.fact.Key } }));
         var categoryValues = query.Categories ?? Array.Empty<string>();
         var categoryFilterActive = query.CategoryFilter == true
             || query.Categories is { Length: > 0 };
@@ -201,10 +210,14 @@ internal sealed class GoldenGlobeApiService(MediaDockDbContext dbContext, TimePr
         return (metadataByFilmId, bounds);
     }
 
+    private IQueryable<MediaDock.Api.Awards.ArchivedAwardQuery> LinkedGlobes() =>
+        MediaDock.Api.Awards.ArchivedAwardQuery.Linked(dbContext).Where(row => row.Source == "golden_globes");
+
     private IQueryable<GoldenGlobeTitle> GetVisibleGroups(long? userId)
     {
+        var archive = LinkedGlobes();
         var groups = dbContext.GoldenGlobeTitles.AsNoTracking()
-            .Where(group => group.Nominations.Any());
+            .Where(group => group.Nominations.Any() || archive.Any(row => row.TitleId == group.Id));
         if (userId is not { } ownerId)
         {
             return groups;
@@ -218,6 +231,7 @@ internal sealed class GoldenGlobeApiService(MediaDockDbContext dbContext, TimePr
         await dbContext.GoldenGlobeAwards
             .AsNoTracking()
             .Select(award => award.Name)
+            .Union(LinkedGlobes().Select(row => row.Category))
             .Distinct()
             .OrderBy(award => award)
             .ToArrayAsync(cancellationToken);

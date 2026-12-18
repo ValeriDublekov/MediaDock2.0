@@ -85,6 +85,22 @@ public class AwardImportArchiveTests
     }
 
     [Fact]
+    public void OscarLegacyOwnerCanRemainWithoutKnownCeremonyYear()
+    {
+        var contest = new AwardContest(new("oscar", "ev0000003", "legacy-98", null, 98), new("oscar", "BEST PICTURE"));
+        var row = new OscarLegacyRow(9, "stored", 1, false, 98, "Film", "Best Picture", "BEST PICTURE",
+            "Name", "Name", "nm1", "", "imdb:tt0000001", "Film", 2025, "tt0000001");
+        var registry = new AwardNominationRegistry([row]);
+        var entry = Entry() with { IdentityComplete = false, Detail = null };
+        var fact = registry.Resolve(contest, entry, null, AwardOutcome.Unknown, Audit, legacyKey: row.ImportKey);
+        Assert.NotNull(fact);
+        Assert.Equal(row, fact.Owner);
+        Assert.Null(fact.Contest.Edition.CeremonyYear);
+        Assert.Null(registry.Resolve(contest with { Edition = contest.Edition with { CeremonyYear = 2026 } },
+            entry, null, AwardOutcome.Unknown, Audit, legacyKey: row.ImportKey));
+    }
+
+    [Fact]
     public void GlobeWinnerPairsBlockBothAnchorsAndSingleRowCannotOwnTwoSongs()
     {
         var row = new GlobeLegacyRow(1, "old", 1, false, 7, "Song", Songs.Category.Key, "Movie", 2026, "movie");

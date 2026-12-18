@@ -20,7 +20,8 @@ public sealed record RecommendationAwardWeightResponse(
     string CategoryKey,
     decimal WinPoints,
     decimal NominationPoints,
-    bool IsOverride);
+    bool IsOverride,
+    bool? Participates = null);
 
 public sealed record UpdateRecommendationSettingsRequest
 {
@@ -56,6 +57,8 @@ public sealed record UpdateRecommendationAwardWeightRequest
     public decimal NominationPoints { get; init; }
 
     public bool? IsOverride { get; init; }
+
+    public bool? Participates { get; init; }
 }
 
 public sealed record VoteWeightRecalculationResponse(

@@ -1,8 +1,8 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using MediaDock.Infrastructure.Metadata;
 using Microsoft.VisualBasic.FileIO;
+using MediaDock.Application.AwardImports;
 using MediaDock.Application.Metadata;
 using MediaDock.Infrastructure.Persistence;
 using MediaDock.Infrastructure.Persistence.Entities;
@@ -78,6 +78,23 @@ public sealed class GoldenGlobeDatasetImporter(MediaDockDbContext db)
         var groupTitles = rows.Select(x => x.Title).Distinct(StringComparer.Ordinal).ToArray();
         var groupTypes = rows.Select(x => x.NomineeType).Distinct(StringComparer.Ordinal).ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await AwardLegacyTransfer.LockForLegacyImportAsync(db, cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("""
+            LOCK TABLE golden_globe_awards, golden_globe_titles, golden_globe_nominations IN SHARE ROW EXCLUSIVE MODE;
+            """, cancellationToken);
+        var nominationGroups = rows.GroupBy(row => (row.Year, row.Award, row.Title)).ToArray();
+        var keys = nominationGroups.SelectMany(group => new[] { Key(group.First(), true), Key(group.First(), false) })
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var existing = await db.GoldenGlobeNominations.Where(item => keys.Contains(item.ImportKey))
+            .Include(item => item.GoldenGlobeTitle)
+            .ToDictionaryAsync(item => item.ImportKey, StringComparer.Ordinal, cancellationToken);
+        foreach (var group in nominationGroups)
+        {
+            var first = group.First();
+            if (group.Any(row => row.Winner != first.Winner) || existing.ContainsKey(Key(first, !first.Winner))
+                || existing.TryGetValue(Key(first, first.Winner), out var prior) && prior.Winner != first.Winner)
+                throw new InvalidDataException($"Golden Globes nomination '{first.Award}' / '{first.Title}' in {first.Year} has conflicting outcomes; review is required.");
+        }
         var existingManualLinks = await db.GoldenGlobeTitles.AsNoTracking()
             .Where(group => groupTitles.Contains(group.Title)
                 && groupTypes.Contains(group.NomineeType)
@@ -114,11 +131,6 @@ public sealed class GoldenGlobeDatasetImporter(MediaDockDbContext db)
             .AsNoTracking()
             .Where(alias => alias.AwardSource == "golden_globes")
             .ToDictionaryAsync(alias => alias.RawName, StringComparer.OrdinalIgnoreCase, cancellationToken);
-        var keys = rows.Select(Key).Distinct().ToArray();
-        var existing = await db.GoldenGlobeNominations
-            .Where(x => keys.Contains(x.ImportKey))
-            .Include(x => x.GoldenGlobeTitle)
-            .ToDictionaryAsync(x => x.ImportKey, StringComparer.Ordinal, cancellationToken);
         var groupYears = rows.Select(x => x.Year).Distinct().ToArray();
         var groups = await db.GoldenGlobeTitles
             .Where(x => groupTitles.Contains(x.Title) && groupYears.Contains(x.Year) && groupTypes.Contains(x.NomineeType))
@@ -202,7 +214,7 @@ public sealed class GoldenGlobeDatasetImporter(MediaDockDbContext db)
                 award.CategoryKey = categoryKey;
             }
 
-            var key = Key(row);
+            var key = Key(row, row.Winner);
             if (!seenKeys.Add(key))
             {
                 if (existing.TryGetValue(key, out var existingNomination)
@@ -255,6 +267,6 @@ public sealed class GoldenGlobeDatasetImporter(MediaDockDbContext db)
         return new(read, skippedYear, skippedType, skippedTitle, awardsCreated, nominationsCreated, pinnedGroups.Count);
     }
 
-    private static string Key(GoldenGlobeRow row) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"v1:{row.Year}\u001f{row.Winner}\u001f{row.Award}\u001f{row.Title}"))).ToLowerInvariant();
+    private static string Key(GoldenGlobeRow row, bool winner) => GlobeLegacyRow.ImportKeyFor(row.Year, winner, row.Award, row.Title);
     private static bool ParseBool(string value) => value.Equals("true", StringComparison.OrdinalIgnoreCase) || value.Equals("yes", StringComparison.OrdinalIgnoreCase) || value == "1";
 }

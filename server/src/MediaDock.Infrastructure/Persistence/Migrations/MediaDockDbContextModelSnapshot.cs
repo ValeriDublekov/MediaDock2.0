@@ -117,6 +117,142 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCaptureEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Adapter")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("adapter");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at");
+
+                    b.Property<string>("Completeness")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("completeness");
+
+                    b.Property<string>("Diagnostics")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("diagnostics");
+
+                    b.Property<long>("EditionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("edition_id");
+
+                    b.Property<string>("InputSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("input_sha256");
+
+                    b.Property<string>("ParserVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("parser_version");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("SourceUrl")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source_url");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_captures");
+
+                    b.HasAlternateKey("Id", "EditionId", "Source")
+                        .HasName("ak_award_captures_id_edition_source");
+
+                    b.HasIndex("EditionId", "InputSha256")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_captures_edition_hash");
+
+                    b.HasIndex("EditionId", "Source");
+
+                    b.ToTable("award_captures", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_captures_completeness", "completeness IN ('complete', 'incomplete')");
+
+                            t.HasCheckConstraint("ck_award_captures_hash", "input_sha256 ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_award_captures_versions", "schema_version > 0 AND btrim(adapter) <> '' AND btrim(parser_version) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCardObservationEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("EditionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("edition_id");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidence");
+
+                    b.Property<long?>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<long>("SectionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("section_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_card_observations");
+
+                    b.HasIndex("SectionId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_cards_section_ordinal");
+
+                    b.HasIndex("NominationId", "EditionId", "Source");
+
+                    b.HasIndex("SectionId", "EditionId", "Source");
+
+                    b.ToTable("award_card_observations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_cards_ordinal", "ordinal >= 0");
+                        });
+                });
+
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryAlias", b =>
                 {
                     b.Property<long>("Id")
@@ -156,6 +292,697 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_award_category_aliases_names", "btrim(raw_name) <> '' AND btrim(category_key) <> ''");
 
                             t.HasCheckConstraint("ck_award_category_aliases_source", "award_source IN ('oscar', 'golden_globes')");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryAliasRevisionEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Adapter")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("adapter");
+
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decision");
+
+                    b.Property<int?>("FromEdition")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_edition");
+
+                    b.Property<string>("RawName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("raw_name");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<int?>("ThroughEdition")
+                        .HasColumnType("integer")
+                        .HasColumnName("through_edition");
+
+                    b.Property<string>("VerifiedId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("verified_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_category_alias_revisions");
+
+                    b.HasIndex("CategoryId", "Source");
+
+                    b.HasIndex("Source", "Adapter", "RawName")
+                        .HasDatabaseName("ix_award_alias_revisions_name");
+
+                    b.HasIndex("Source", "Adapter", "VerifiedId")
+                        .HasDatabaseName("ix_award_alias_revisions_verified");
+
+                    b.ToTable("award_category_alias_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_alias_revisions_scope", "(from_edition IS NULL OR from_edition > 0) AND (through_edition IS NULL OR through_edition > 0) AND (from_edition IS NULL OR through_edition IS NULL OR from_edition <= through_edition)");
+
+                            t.HasCheckConstraint("ck_award_alias_revisions_values", "btrim(adapter) <> '' AND btrim(raw_name) <> '' AND btrim(decision) <> '' AND (verified_id IS NULL OR btrim(verified_id) <> '')");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryDefinition", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("StableKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("stable_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_categories");
+
+                    b.HasAlternateKey("Id", "Source")
+                        .HasName("ak_award_categories_id_source");
+
+                    b.HasIndex("Source", "StableKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_categories_source_key");
+
+                    b.ToTable("award_categories", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_categories_key", "btrim(stable_key) <> '' AND stable_key <> 'award_other'");
+
+                            t.HasCheckConstraint("ck_award_categories_source", "source IN ('oscar', 'golden_globes')");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryParticipation", b =>
+                {
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("category_id");
+
+                    b.Property<bool>("Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("enabled");
+
+                    b.HasKey("CategoryId")
+                        .HasName("pk_award_category_participation");
+
+                    b.ToTable("award_category_participation", (string)null);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryWeightBinding", b =>
+                {
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<long>("WeightId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("weight_id");
+
+                    b.HasKey("CategoryId")
+                        .HasName("pk_award_category_weight_bindings");
+
+                    b.HasIndex("WeightId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_category_weight_bindings_weight");
+
+                    b.HasIndex("CategoryId", "Source");
+
+                    b.HasIndex("WeightId", "Source");
+
+                    b.ToTable("award_category_weight_bindings", (string)null);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCreditEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<long>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
+                    b.Property<string>("SourceId")
+                        .HasColumnType("text")
+                        .HasColumnName("source_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_credits");
+
+                    b.HasIndex("NominationId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_credits_nomination_ordinal");
+
+                    b.ToTable("award_credits", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_credits_values", "ordinal >= 0 AND btrim(name) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("CeremonyNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("ceremony_number");
+
+                    b.Property<int?>("CeremonyYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("ceremony_year");
+
+                    b.Property<string>("EditionId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("edition_id");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("event_id");
+
+                    b.Property<int?>("FilmYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("film_year");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_editions");
+
+                    b.HasAlternateKey("Id", "Source")
+                        .HasName("ak_award_editions_id_source");
+
+                    b.HasIndex("Source", "EventId", "EditionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_editions_identity");
+
+                    b.ToTable("award_editions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_editions_identity", "btrim(event_id) <> '' AND btrim(edition_id) <> ''");
+
+                            t.HasCheckConstraint("ck_award_editions_source", "source IN ('oscar', 'golden_globes')");
+
+                            t.HasCheckConstraint("ck_award_editions_years", "(ceremony_year IS NULL OR ceremony_year > 0) AND (ceremony_number IS NULL OR ceremony_number > 0) AND (film_year IS NULL OR film_year > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEquivalenceEntity", b =>
+                {
+                    b.Property<string>("Source")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("CaptureEventId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("capture_event_id");
+
+                    b.Property<string>("CaptureEditionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("capture_edition_id");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("actor");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("evidence");
+
+                    b.Property<long>("LegacyEditionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_edition_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Source", "CaptureEventId", "CaptureEditionId")
+                        .HasName("pk_award_edition_equivalences");
+
+                    b.HasIndex("LegacyEditionId", "Source");
+
+                    b.ToTable("award_edition_equivalences", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_edition_equivalence_evidence", "btrim(capture_event_id) <> '' AND capture_event_id <> 'legacy-csv' AND btrim(capture_edition_id) <> '' AND btrim(actor) <> '' AND btrim(evidence) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationAliasEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Namespace")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("namespace");
+
+                    b.Property<long>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_nomination_aliases");
+
+                    b.HasIndex("NominationId", "Source");
+
+                    b.HasIndex("Source", "Namespace", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nomination_alias_identity");
+
+                    b.ToTable("award_nomination_aliases", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_nomination_aliases_values", "btrim(namespace) <> '' AND btrim(key) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("CategoryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("text")
+                        .HasColumnName("detail");
+
+                    b.Property<long>("EditionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("edition_id");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("external_id");
+
+                    b.Property<long?>("GoldenGlobeNominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("golden_globe_nomination_id");
+
+                    b.Property<string>("IdentityKey")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("identity_key");
+
+                    b.Property<string>("IdentityNamespace")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("identity_namespace");
+
+                    b.Property<string>("IdentityTuple")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("identity_tuple");
+
+                    b.Property<long?>("OscarNominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("oscar_nomination_id");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_nominations");
+
+                    b.HasAlternateKey("Id", "Source")
+                        .HasName("ak_award_nominations_id_source");
+
+                    b.HasAlternateKey("Id", "EditionId", "Source")
+                        .HasName("ak_award_nominations_id_edition_source");
+
+                    b.HasIndex("GoldenGlobeNominationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nomination_globe_owner")
+                        .HasFilter("golden_globe_nomination_id IS NOT NULL");
+
+                    b.HasIndex("OscarNominationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nomination_oscar_owner")
+                        .HasFilter("oscar_nomination_id IS NOT NULL");
+
+                    b.HasIndex("CategoryId", "Source");
+
+                    b.HasIndex("EditionId", "Source");
+
+                    b.HasIndex("Source", "ExternalId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nominations_external")
+                        .HasFilter("external_id IS NOT NULL");
+
+                    b.HasIndex("EditionId", "CategoryId", "IdentityNamespace", "IdentityKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nominations_identity");
+
+                    b.ToTable("award_nominations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_nominations_external", "external_id IS NULL OR btrim(external_id) <> ''");
+
+                            t.HasCheckConstraint("ck_award_nominations_identity", "(identity_namespace IS NULL AND identity_key IS NULL) OR (identity_namespace IS NOT NULL AND identity_key IS NOT NULL AND btrim(identity_namespace) <> '' AND btrim(identity_key) <> '')");
+
+                            t.HasCheckConstraint("ck_award_nominations_outcome", "outcome IS NULL OR outcome IN ('unknown', 'pending', 'won', 'not_won')");
+
+                            t.HasCheckConstraint("ck_award_nominations_owner", "(oscar_nomination_id IS NULL AND golden_globe_nomination_id IS NULL AND outcome IS NOT NULL) OR (source = 'oscar' AND oscar_nomination_id IS NOT NULL AND golden_globe_nomination_id IS NULL AND outcome IS NULL) OR (source = 'golden_globes' AND golden_globe_nomination_id IS NOT NULL AND oscar_nomination_id IS NULL AND outcome IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationRevisionEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("actor");
+
+                    b.Property<string>("After")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("after");
+
+                    b.Property<string>("Before")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("before");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("evidence");
+
+                    b.Property<long>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_nomination_revisions");
+
+                    b.HasIndex("NominationId");
+
+                    b.ToTable("award_nomination_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_revisions_actor", "btrim(actor) <> '' AND btrim(evidence) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationWorkEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Episode")
+                        .HasColumnType("text")
+                        .HasColumnName("episode");
+
+                    b.Property<int?>("FilmYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("film_year");
+
+                    b.Property<long?>("GoldenGlobeTitleId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("golden_globe_title_id");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("label");
+
+                    b.Property<long>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<long?>("OscarMovieId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("oscar_movie_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_nomination_works");
+
+                    b.HasIndex("GoldenGlobeTitleId");
+
+                    b.HasIndex("OscarMovieId");
+
+                    b.HasIndex("NominationId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_works_nomination_ordinal");
+
+                    b.HasIndex("NominationId", "Source");
+
+                    b.ToTable("award_nomination_works", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_works_source", "(oscar_movie_id IS NULL AND golden_globe_title_id IS NULL) OR (source = 'oscar' AND oscar_movie_id IS NOT NULL AND golden_globe_title_id IS NULL) OR (source = 'golden_globes' AND golden_globe_title_id IS NOT NULL AND oscar_movie_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_award_works_values", "ordinal >= 0 AND btrim(label) <> '' AND (film_year IS NULL OR film_year > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNomineeEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<long>("NominationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
+                    b.Property<string>("SourceId")
+                        .HasColumnType("text")
+                        .HasColumnName("source_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_nominees");
+
+                    b.HasIndex("NominationId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_nominees_nomination_ordinal");
+
+                    b.ToTable("award_nominees", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_nominees_values", "ordinal >= 0 AND btrim(kind) <> '' AND btrim(name) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardSectionObservationEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CaptureId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("capture_id");
+
+                    b.Property<long>("EditionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("edition_id");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<int>("RawCardCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("raw_card_count");
+
+                    b.Property<string>("RawLabel")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("raw_label");
+
+                    b.Property<string>("ResultStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("result_status");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("SourceCategoryId")
+                        .HasColumnType("text")
+                        .HasColumnName("source_category_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_award_section_observations");
+
+                    b.HasAlternateKey("Id", "EditionId", "Source")
+                        .HasName("ak_award_sections_id_edition_source");
+
+                    b.HasIndex("CaptureId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_award_sections_capture_ordinal");
+
+                    b.HasIndex("CaptureId", "EditionId", "Source");
+
+                    b.ToTable("award_section_observations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_award_sections_counts", "ordinal >= 0 AND raw_card_count >= 0 AND btrim(raw_label) <> ''");
+
+                            t.HasCheckConstraint("ck_award_sections_result", "result_status IN ('unknown', 'pending', 'final')");
+
+                            t.HasCheckConstraint("ck_award_sections_state", "state IN ('navigation_only', 'rendered_empty', 'partial', 'complete')");
                         });
                 });
 
@@ -2010,6 +2837,9 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_recommendation_award_weights");
 
+                    b.HasAlternateKey("Id", "AwardSource")
+                        .HasName("ak_recommendation_award_weights_id_source");
+
                     b.HasIndex("AwardSource", "CategoryKey")
                         .IsUnique()
                         .HasDatabaseName("ux_recommendation_award_weights_source_category");
@@ -2825,6 +3655,171 @@ namespace MediaDock.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_user_ignored_movies_user_id_created_at");
 
                     b.ToTable("user_ignored_movies", (string)null);
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCaptureEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCardObservationEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId", "EditionId", "Source")
+                        .HasPrincipalKey("Id", "EditionId", "Source")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardSectionObservationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId", "EditionId", "Source")
+                        .HasPrincipalKey("Id", "EditionId", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryAliasRevisionEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryParticipation", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryDefinition", null)
+                        .WithOne()
+                        .HasForeignKey("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryParticipation", "CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryWeightBinding", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.RecommendationAwardWeight", null)
+                        .WithMany()
+                        .HasForeignKey("WeightId", "Source")
+                        .HasPrincipalKey("Id", "AwardSource")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardCreditEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEquivalenceEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("LegacyEditionId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationAliasEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.GoldenGlobeNomination", null)
+                        .WithMany()
+                        .HasForeignKey("GoldenGlobeNominationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.OscarNomination", null)
+                        .WithMany()
+                        .HasForeignKey("OscarNominationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardCategoryDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardEditionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationRevisionEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNominationWorkEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.GoldenGlobeTitle", null)
+                        .WithMany()
+                        .HasForeignKey("GoldenGlobeTitleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.OscarMovie", null)
+                        .WithMany()
+                        .HasForeignKey("OscarMovieId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId", "Source")
+                        .HasPrincipalKey("Id", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardNomineeEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardNominationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.AwardSectionObservationEntity", b =>
+                {
+                    b.HasOne("MediaDock.Infrastructure.Persistence.Entities.AwardCaptureEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureId", "EditionId", "Source")
+                        .HasPrincipalKey("Id", "EditionId", "Source")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MediaDock.Infrastructure.Persistence.Entities.BackgroundJob", b =>

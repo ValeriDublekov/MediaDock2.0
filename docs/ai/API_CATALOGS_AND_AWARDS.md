@@ -1,5 +1,13 @@
 # API: Catalogs and Awards
 
+## Award import review
+
+Local implementation, not a deployment instruction. Follow the [rollout gates](plans/awards-importer-progress.md#resume). All `/api/admin/award-imports` routes require a resolved active administrator even in open mode. Use the normal same-origin request token. The dashboard accepts file upload or explicit paste from **Copy JSON**. Neither operation automatically applies data.
+
+- `POST /preview`: JSON body with `capture` (original IMDb v1 JSON string, max 2 MiB), optional `mappings` (raw label to stable key), `scope` (raw labels; omit for all), `editionEvidence`, `legacyMatches` (`raw label:zero-based card ordinal` to registry ID), `correction` and `confirmIdentities`. Validation never fetches a URL. Review per-section changes, conflicts, database-only facts and unresolved links. New categories default to participation off. Legacy equivalence needs evidence; review each existing owner by ID. Preview writes nothing.
+- `POST /apply`: same body plus `X-Award-Approval` from the last conflict-free preview. A stale, missing or invalid approval returns 409. Refresh after edits, restarts or concurrent writes. One transaction per ceremony; absent data is never deleted. Enrichment dispatch runs after commit. On interruption preview the same file again and check history before repeating. Existing manually pinned links are not rematched.
+- `GET /history`: editions, capture hashes, timestamps, audit diagnostics, counts, pending results and latest coverage. A complete capture alone does not mean a reconciled edition. Negative recognition and catalog nomination IDs represent archive-only facts; source-owned IDs are unchanged.
+
 Task router for the shared title catalog, Oscars, Golden Globes, and award-recognition lookup. Shared paging, errors, and access modes are in [API contracts](API_CONTRACTS.md); cross-layer flow is in [Architecture](ARCHITECTURE.md).
 
 ## Client-visible rules

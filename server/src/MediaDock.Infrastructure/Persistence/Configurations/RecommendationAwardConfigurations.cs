@@ -55,6 +55,7 @@ internal sealed class RecommendationAwardWeightConfiguration : IEntityTypeConfig
                 "nomination_points >= 0");
         });
         builder.HasKey(entity => entity.Id).HasName("pk_recommendation_award_weights");
+        builder.HasAlternateKey(entity => new { entity.Id, entity.AwardSource }).HasName("ak_recommendation_award_weights_id_source");
         builder.Property(entity => entity.Id).UseIdentityByDefaultColumn().HasColumnName("id");
         builder.Property(entity => entity.AwardSource)
             .HasColumnName("award_source")

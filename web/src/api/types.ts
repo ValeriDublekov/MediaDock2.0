@@ -310,6 +310,7 @@ export type RecommendationMediaType = 'movie' | 'series'
 export type RecommendationAwardSource = 'oscar' | 'golden_globes'
 
 export interface RecommendationAwardWeight {
+  participates?: boolean | null
   awardSource: RecommendationAwardSource
   categoryKey: string
   winPoints: number

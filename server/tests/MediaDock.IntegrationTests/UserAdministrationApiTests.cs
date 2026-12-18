@@ -93,6 +93,12 @@ public sealed class UserAdministrationApiTests
 
         using var adminFactory = new ApiFactory(connectionString, CreatePrincipal(email: "admin@example.com", subject: "admin-subject"));
         using var adminClient = adminFactory.CreateClient();
+        const string history = "/api/admin/award-imports/history";
+        Assert.Equal(HttpStatusCode.Forbidden, (await anonymousClient.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await regularUserClient.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await regularUserClient.PostAsJsonAsync("/api/admin/award-imports/apply", new { capture = "{}" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.PostAsJsonAsync("/api/admin/award-imports/preview", new { capture = "{}" })).StatusCode);
         using var listResponse = await adminClient.GetAsync("/api/admin/users?state=requested");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         var users = await listResponse.Content.ReadFromJsonAsync<AdminUsersPageResponse>();

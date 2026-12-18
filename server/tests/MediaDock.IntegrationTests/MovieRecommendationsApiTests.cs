@@ -26,6 +26,66 @@ namespace MediaDock.IntegrationTests;
 public sealed class MovieRecommendationsApiTests
 {
     [Fact]
+    public async Task LegacyTransferPreservesRecommendationsBeforeParticipationChanges()
+    {
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("award_recommendation_parity");
+        var connectionString = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(connectionString).Options;
+        await using var db = new MediaDockDbContext(options);
+        var now = DateTimeOffset.UtcNow;
+        db.ImdbTitles.AddRange(
+            new ImdbTitle { ImdbId = "tt9000001", TitleText = "Awarded Oscar", Year = 2025, MediaType = "movie",
+                MetadataStatus = "enriched", ImdbRating = 7.5m, ImdbVotes = 1200, UpdatedAt = now },
+            new ImdbTitle { ImdbId = "tt9000002", TitleText = "Awarded Globe", Year = 2025, MediaType = "movie",
+                MetadataStatus = "enriched", ImdbRating = 8, ImdbVotes = 1200, UpdatedAt = now });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO oscar_movies (id, stable_key, film_title, normalized_title, film_year, imdb_id, enrichment_status, imported_at, updated_at)
+            VALUES (900001, 'fixture-oscar', 'Awarded Oscar', 'awarded oscar', 2025, 'tt9000001', 'enriched', now(), now());
+            INSERT INTO oscar_nominations
+                (id, oscar_movie_id, import_key, ceremony, class, canonical_category, category, name, nominees, nominee_ids, detail, is_winner, imported_at, updated_at)
+            VALUES (900001, 900001, 'oscar-key', 98, 'Film', 'WRITING (Adapted Screenplay)', 'WRITING (Adapted Screenplay)', 'Author', '', '', '', true, now(), now());
+            INSERT INTO golden_globe_awards (id, name, category_key)
+            VALUES (900001, 'Best Motion Picture - Non-English Language', 'foreign_film_foreign_language');
+            INSERT INTO golden_globe_titles (id, title, year, nominee_type, imdb_id, enrichment_status, imdb_id_version, is_imdb_id_manual, enrichment_attempt_count)
+            VALUES (900001, 'Awarded Globe', 2025, 'movie', 'tt9000002', 'enriched', 0, false, 0);
+            INSERT INTO golden_globe_nominations (id, import_key, award_id, golden_globe_title_id, winner)
+            VALUES (900001, 'globe-key', 900001, 900001, true);
+            """);
+        var user = new User { NormalizedEmail = "parity@example.com", GivenName = "Award", FamilyName = "Parity",
+            Status = "active", Role = "user", CreatedAt = now, UpdatedAt = now };
+        user.ExternalIdentities.Add(new ExternalIdentity { User = user, Issuer = GoogleSignInSettings.GoogleIssuer,
+            Subject = "award-parity", CreatedAt = now });
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        db.PersonalRatings.Add(new PersonalRating { UserId = user.Id, ImdbId = "tt9000001", Rating = 8,
+            DateRated = DateOnly.FromDateTime(now.UtcDateTime), UpdatedAt = now });
+        await db.SaveChangesAsync();
+
+        using var factory = new RecommendationsApiFactory(connectionString, CreatePrincipal("award-parity", "parity@example.com"));
+        using var client = factory.CreateClient();
+        const string query = "/api/recommendations?ratingWeight=0&votesWeight=0&awardsWeight=1";
+        var beforeDefault = await client.GetStringAsync(query);
+        var beforeWatched = await client.GetStringAsync(query + "&excludeWatched=false");
+        Assert.DoesNotContain("tt9000001", beforeDefault);
+        Assert.Contains("tt9000001", beforeWatched);
+        Assert.Contains("tt9000002", beforeDefault);
+        Assert.Equal(2, await AwardLegacyTransfer.PopulateEmptyArchiveAsync(options,
+            new("test", "reviewed fixture"), now));
+        Assert.Equal(beforeDefault, await client.GetStringAsync(query));
+        Assert.Equal(beforeWatched, await client.GetStringAsync(query + "&excludeWatched=false"));
+
+        var category = await db.AwardCategories.SingleAsync(item => item.StableKey == "foreign_film_foreign_language");
+        await db.AwardCategoryParticipation.Where(item => item.CategoryId == category.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Enabled, false));
+        Assert.DoesNotContain("tt9000002", await client.GetStringAsync(query));
+        var afterToggle = await client.GetStringAsync(query + "&excludeWatched=false");
+        Assert.Contains("tt9000001", afterToggle);
+        Assert.DoesNotContain("tt9000002", afterToggle);
+        Assert.Equal(1, await db.GoldenGlobeNominations.CountAsync());
+    }
+
+    [Fact]
     public async Task GetRecommendationsIsOwnerScopedFilteredScoredAndPaged()
     {
         await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_recommendations_api_test");

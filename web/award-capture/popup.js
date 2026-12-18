@@ -61,6 +61,16 @@ document.querySelector('#capture').addEventListener('click', () => {
   download(capture, `${capture.source}-${capture.ceremonyYear}.json`)
 })
 
+document.querySelector('#copy').addEventListener('click', async () => {
+  if (!result?.capture) return
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(result.capture, null, 2))
+    status.textContent = 'Copied ceremony JSON.'
+  } catch {
+    status.textContent = 'Clipboard unavailable. Export JSON instead.'
+  }
+})
+
 document.querySelector('#diagnostics').addEventListener('click', () => {
   if (!result?.capture) return
   const { capture, summary } = result

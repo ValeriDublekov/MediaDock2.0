@@ -101,7 +101,7 @@ internal static class UserAdministrationEndpoints
         return app;
     }
 
-    private static async Task<AdministratorActor?> TryResolveAdministratorAsync(
+    internal static async Task<AdministratorActor?> TryResolveAdministratorAsync(
         HttpContext context,
         UserAdministrationApiService service,
         CancellationToken cancellationToken)

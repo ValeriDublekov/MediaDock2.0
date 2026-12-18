@@ -11,6 +11,30 @@ namespace MediaDock.IntegrationTests;
 public sealed class GoldenGlobeDatasetImporterTests
 {
     [Fact]
+    public async Task ReimportWithChangedWinnerRequiresReviewWithoutDuplicatingNomination()
+    {
+        await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("globe_outcome_replay");
+        var options = new DbContextOptionsBuilder<MediaDockDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var db = new MediaDockDbContext(options);
+        var importer = new GoldenGlobeDatasetImporter(db);
+        const string header = "nominee_type,year,winner,award,title\n";
+        const string nomination = "film,2025,false,Best Motion Picture - Drama,Example\n";
+        const string win = "film,2025,true,Best Motion Picture - Drama,Example\n";
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportAsync(Encoding.UTF8.GetBytes(header + win + nomination)));
+        Assert.Empty(await db.GoldenGlobeNominations.ToArrayAsync());
+        await using var otherContext = new MediaDockDbContext(options);
+        var replay = Encoding.UTF8.GetBytes(header + nomination);
+        var results = await Task.WhenAll(importer.ImportAsync(replay), new GoldenGlobeDatasetImporter(otherContext).ImportAsync(replay));
+        Assert.Equal(1, results.Sum(result => result.NominationsCreated));
+        var original = await db.GoldenGlobeNominations.AsNoTracking().SingleAsync();
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportAsync(Encoding.UTF8.GetBytes(header + win)));
+        var retained = await db.GoldenGlobeNominations.AsNoTracking().SingleAsync();
+        Assert.Equal(original.Id, retained.Id);
+        Assert.Equal(original.ImportKey, retained.ImportKey);
+        Assert.False(retained.Winner);
+    }
+
+    [Fact]
     public async Task ImportAcceptsCsvAndTsvFiltersRowsAndIsIdempotent()
     {
         await using var postgres = await SharedPostgreSql.CreateDatabaseAsync("mediadock_golden_globe_import_test");

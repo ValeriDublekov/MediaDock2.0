@@ -135,7 +135,7 @@ export function parseAwardCapture(document: Document, options: CaptureOptions) {
 
     const winnerCount = nominations.filter(nomination => nomination.outcome === 'won').length
     if (winnerCount > 1) report('info', 'multiple-winners', rawLabel, `${winnerCount} cards explicitly indicate a winner.`)
-    if (winnerCount && options.resultEvidence === 'pending') report('error', 'unexpected-winner', rawLabel, 'Pending results conflict with an explicit winner.')
+    if (winnerCount && options.resultEvidence === 'pending') report('info', 'mixed-results', rawLabel, 'Explicit winner recorded; remaining outcomes are unconfirmed.')
     if (!winnerCount && options.resultEvidence === 'final') report('error', 'missing-winner', rawLabel, 'No winner marker confirms the expected final results.')
     const complete = options.stableScroll && confirmedPage && diagnostics.slice(categoryStart).every(diagnostic => diagnostic.severity !== 'error')
     const resultStatus: ResultStatus = winnerCount && options.resultEvidence === 'final' ? 'final'
@@ -157,7 +157,7 @@ export function parseAwardCapture(document: Document, options: CaptureOptions) {
   return {
     schemaVersion: 1, source, eventId, editionId: `${year}/${edition}`, ceremonyYear,
     ceremonyNumber: source === 'oscars' ? options.ceremonyNumber! : null,
-    sourceUrl: `${url.origin}${url.pathname}`, capturedAt: options.capturedAt, parserVersion: '1.0.0',
+    sourceUrl: `${url.origin}${url.pathname}`, capturedAt: options.capturedAt, parserVersion: '1.0.1',
     completeness, categories, diagnostics,
   }
 }

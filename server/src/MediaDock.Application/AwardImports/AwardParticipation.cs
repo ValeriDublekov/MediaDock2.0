@@ -57,10 +57,11 @@ public sealed class AwardParticipation
         enabled.Add(category, false);
     }
 
-    private static (string Source, string Key) StorageKey(AwardCategory category) =>
+    internal static (string Source, string Key) StorageKey(AwardCategory category) =>
         (category.Source, category.Source == "oscar" ? Writing.GetValueOrDefault(category.Key, category.Key) : category.Key);
 
     public IReadOnlyCollection<MovieRecommendationAwardWeight> StoredRows => rows.Values;
+    public IReadOnlyCollection<AwardCategory> Categories => enabled.Keys;
     public bool Participates(AwardCategory category) => enabled[category];
 
     public void Toggle(AwardCategory category) => enabled[category] = !enabled[category];

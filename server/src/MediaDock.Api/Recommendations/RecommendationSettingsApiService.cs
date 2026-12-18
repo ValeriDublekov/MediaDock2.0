@@ -1,3 +1,4 @@
+using System.Data;
 using System.Diagnostics;
 using MediaDock.Api.Middleware;
 using MediaDock.Application.Recommendations;
@@ -26,35 +27,26 @@ internal sealed class RecommendationSettingsApiService(MediaDockDbContext dbCont
 
     public async Task<RecommendationSettingsResponse> GetSettingsAsync(CancellationToken cancellationToken)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var settings = await dbContext.GeneralRecommendationSettings
             .AsNoTracking()
             .SingleAsync(value => value.Id == 1, cancellationToken);
-        var configuredWeights = await dbContext.RecommendationAwardWeights
-            .AsNoTracking()
-            .OrderBy(weight => weight.AwardSource)
-            .ThenBy(weight => weight.CategoryKey)
-            .Select(weight => new
-            {
-                weight.AwardSource,
-                weight.CategoryKey,
-                weight.WinPoints,
-                weight.NominationPoints,
-                weight.IsOverride
-            })
-            .ToArrayAsync(cancellationToken);
-        var weights = configuredWeights.Select(weight =>
+        var configuredWeights = await GetEditableAwardsAsync(cancellationToken, trackChanges: false);
+        var weights = configuredWeights.OrderBy(item => item.Key.Source, StringComparer.Ordinal)
+            .ThenBy(item => item.Key.Key, StringComparer.Ordinal).Select(item =>
         {
-            var (defaultWinPoints, defaultNominationPoints) = weight.AwardSource == "oscar"
+            var ((source, key), (weight, participation)) = item;
+            var (defaultWinPoints, defaultNominationPoints) = source == "oscar"
                 ? (settings.OscarWinPoints, settings.OscarNomPoints)
                 : (settings.GgWinPoints, settings.GgNomPoints);
             return new RecommendationAwardWeightResponse(
-                weight.AwardSource,
-                weight.CategoryKey,
-                weight.IsOverride ? weight.WinPoints : defaultWinPoints,
-                weight.IsOverride ? weight.NominationPoints : defaultNominationPoints,
-                weight.IsOverride);
+                source, key,
+                weight is { IsOverride: true } ? weight.WinPoints : defaultWinPoints,
+                weight is { IsOverride: true } ? weight.NominationPoints : defaultNominationPoints,
+                weight?.IsOverride ?? false, participation?.Enabled);
         }).ToArray();
 
+        await transaction.CommitAsync(cancellationToken);
         return new RecommendationSettingsResponse(
             settings.MedianPeriodYears,
             settings.BayesianDefaultC,
@@ -140,13 +132,14 @@ internal sealed class RecommendationSettingsApiService(MediaDockDbContext dbCont
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var settings = await dbContext.GeneralRecommendationSettings
+            .FromSqlRaw("SELECT * FROM general_recommendation_settings WHERE id = 1 FOR UPDATE")
             .SingleAsync(value => value.Id == 1, cancellationToken);
-        var weights = await dbContext.RecommendationAwardWeights
-            .ToDictionaryAsync(weight => (weight.AwardSource, weight.CategoryKey), cancellationToken);
+        var weights = await GetEditableAwardsAsync(cancellationToken, trackChanges: true);
 
         foreach (var update in request.AwardWeights)
         {
-            if (!weights.TryGetValue((update.AwardSource, update.CategoryKey), out var weight))
+            if (!weights.TryGetValue((update.AwardSource, update.CategoryKey), out var award)
+                || update.Participates.HasValue && award.Participation == null)
             {
                 AddError(
                     errors,
@@ -155,6 +148,28 @@ internal sealed class RecommendationSettingsApiService(MediaDockDbContext dbCont
                 continue;
             }
 
+            var (weight, participation) = award;
+            if (update.Participates is bool enabled)
+                participation!.Enabled = enabled;
+            var changesWeight = update.Participates == null || update.IsOverride.HasValue;
+            if (!changesWeight)
+                continue;
+            if (weight == null)
+            {
+                if (update.IsOverride == false)
+                    continue;
+                weight = new RecommendationAwardWeight { AwardSource = update.AwardSource, CategoryKey = update.CategoryKey };
+                dbContext.RecommendationAwardWeights.Add(weight);
+                weight.WinPoints = update.WinPoints;
+                weight.NominationPoints = update.NominationPoints;
+                weight.IsOverride = true;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                dbContext.AwardCategoryWeightBindings.Add(new()
+                {
+                    CategoryId = participation!.CategoryId, Source = update.AwardSource, WeightId = weight.Id
+                });
+                continue;
+            }
             weight.WinPoints = update.WinPoints;
             weight.NominationPoints = update.NominationPoints;
             weight.IsOverride = update.IsOverride ?? true;
@@ -171,8 +186,31 @@ internal sealed class RecommendationSettingsApiService(MediaDockDbContext dbCont
         settings.GgNomPoints = request.GgNomPoints;
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await transaction.DisposeAsync();
         return await GetSettingsAsync(cancellationToken);
     }
+
+    private async Task<Dictionary<(string Source, string Key), EditableAward>> GetEditableAwardsAsync(
+        CancellationToken cancellationToken, bool trackChanges)
+    {
+        var weightQuery = trackChanges ? dbContext.RecommendationAwardWeights.AsTracking() : dbContext.RecommendationAwardWeights.AsNoTracking();
+        var participationQuery = trackChanges ? dbContext.AwardCategoryParticipation.AsTracking() : dbContext.AwardCategoryParticipation.AsNoTracking();
+        var weights = await weightQuery.ToDictionaryAsync(weight => weight.Id, cancellationToken);
+        var categories = await (from category in dbContext.AwardCategories
+                                join participation in participationQuery on category.Id equals participation.CategoryId
+                                join binding in dbContext.AwardCategoryWeightBindings on category.Id equals binding.CategoryId into bindings
+                                from binding in bindings.DefaultIfEmpty()
+                                select new { category.Source, category.StableKey, Participation = participation,
+                                    WeightId = (long?)binding.WeightId }).ToArrayAsync(cancellationToken);
+        var result = categories.ToDictionary(category => (category.Source, category.StableKey), category =>
+            new EditableAward(category.WeightId is long weightId ? weights[weightId] : null, category.Participation));
+        var boundIds = categories.Select(category => category.WeightId).OfType<long>().ToHashSet();
+        foreach (var weight in weights.Values.Where(weight => !boundIds.Contains(weight.Id)))
+            result.Add((weight.AwardSource, weight.CategoryKey), new(weight, null));
+        return result;
+    }
+
+    private sealed record EditableAward(RecommendationAwardWeight? Weight, AwardCategoryParticipation? Participation);
 
     public async Task<VoteWeightRecalculationResponse> RecalculateVoteWeightsAsync(
         CancellationToken cancellationToken)

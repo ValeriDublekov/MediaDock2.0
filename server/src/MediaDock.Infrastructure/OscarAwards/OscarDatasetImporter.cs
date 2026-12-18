@@ -69,6 +69,7 @@ public sealed class OscarDatasetImporter(MediaDockDbContext dbContext)
             .ToArray();
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await AwardLegacyTransfer.LockForLegacyImportAsync(dbContext, cancellationToken);
         try
         {
             var filmKeys = preparedRows

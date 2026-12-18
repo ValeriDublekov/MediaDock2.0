@@ -39,6 +39,20 @@ public sealed class AwardImportCaptureReaderTests
         }
         """;
 
+    [Theory]
+    [InlineData("oscars", "goldenGlobes")]
+    [InlineData("2027/1", "2026/1")]
+    [InlineData("2027/1", "2027/01")]
+    [InlineData("www.imdb.com", "example.test")]
+    [InlineData("/2027/1/", "/2027/2/")]
+    public void ImdbAdapterChecksEdition(string original, string replacement)
+    {
+        var json = OscarCapture.Replace("test-oscars", "ev0000003").Replace("\"99\"", "\"2027/1\"")
+            .Replace("example.test/oscars/99", "www.imdb.com/event/ev0000003/2027/1/");
+        Assert.Equal(99, AwardImportCaptureReader.ReadImdb(Encoding.UTF8.GetBytes(json)).CeremonyNumber);
+        Assert.Throws<JsonException>(() => AwardImportCaptureReader.ReadImdb(Encoding.UTF8.GetBytes(json.Replace(original, replacement))));
+    }
+
     [Fact]
     public void ArchiveFreezesCardsAndSeparatesMissingFromRenderedEmpty()
     {

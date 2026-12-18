@@ -72,6 +72,11 @@ internal sealed class MovieAwardsApiService(MediaDockDbContext dbContext) : IMov
             null,
             nomination.Winner)));
 
+        var archived = await ArchivedAwardQuery.Linked(dbContext).Where(row => imdbIds.Contains(row.ImdbId)).ToListAsync(cancellationToken);
+        awards.AddRange(archived.Select(row => new MovieAwardRecognitionResponse(-row.Id, row.ImdbId,
+            row.Source == "oscar" ? "oscars" : row.Source, row.Source == "oscar" ? row.FilmYear : null,
+            row.Source == "oscar" ? null : row.Edition, row.Source == "oscar" ? row.Edition : null,
+            row.Category, null, row.Title, row.Detail, row.Winner)));
         return awards
             .OrderBy(award => award.ImdbId)
             .ThenBy(award => award.Source, StringComparer.Ordinal)
